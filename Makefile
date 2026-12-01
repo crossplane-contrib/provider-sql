@@ -89,6 +89,10 @@ CROSSPLANE_HELM_CHART_VERSION ?=
 POSTGRES_VERSION ?= 18
 MARIADB_VERSION ?= 12
 MSSQL_VERSION ?= 2022-CU24-ubuntu-22.04
+# DB selects the integration test suite: all, mysql, postgresql or mssql.
+DB ?= all
+# skipcleanup=true keeps the kind cluster and provider after the run; the next run reuses them.
+skipcleanup ?= false
 
 # Run integration tests.
 test-integration: $(KIND) $(KUBECTL) $(CROSSPLANE_CLI) $(HELM)
@@ -99,6 +103,8 @@ test-integration: $(KIND) $(KUBECTL) $(CROSSPLANE_CLI) $(HELM)
 	  POSTGRES_VERSION=${POSTGRES_VERSION} \
 	  MARIADB_VERSION=${MARIADB_VERSION} \
 	  MSSQL_VERSION=${MSSQL_VERSION} \
+	  DB=${DB} \
+	  skipcleanup=${skipcleanup} \
 	  $(ROOT_DIR)/cluster/local/integration_tests.sh || $(FAIL)
 	@$(OK) integration tests passed
 
