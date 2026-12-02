@@ -192,10 +192,15 @@ jobs:
           flags: unittests
           files: _output/tests/linux_amd64/coverage.txt
 
-  e2e-tests:
+  e2e:
+    name: e2e (${{ matrix.engine }})
     runs-on: ubuntu-26.04
     needs: detect-noop
     if: needs.detect-noop.outputs.noop != 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [mysql, postgresql, mssql]
 
     steps:
       - name: Setup QEMU
@@ -250,7 +255,22 @@ jobs:
         #  BUILD_ARGS: "--load"
 
       - name: Run E2E Tests
-        run: make e2e USE_HELM=true POSTGRES_VERSION=${{ inputs.postgres_version || '18' }}
+        run: make e2e USE_HELM=true ENGINE=${{ matrix.engine }} POSTGRES_VERSION=${{ inputs.postgres_version || '18' }}
+
+  # Branch protection requires a check named "e2e-tests".
+  # Matrix jobs report as "e2e (mysql)" and so on, which never satisfy it, so this job aggregates them.
+  e2e-tests:
+    runs-on: ubuntu-26.04
+    needs: [detect-noop, e2e]
+    if: always()
+    steps:
+      - name: Require every engine to pass (or the run to be a no-op)
+        env:
+          NOOP: ${{ needs.detect-noop.outputs.noop }}
+          RESULT: ${{ needs.e2e.result }}
+        run: |
+          [ "${NOOP}" = "true" ] && exit 0
+          [ "${RESULT}" = "success" ] || { echo "e2e: ${RESULT}"; exit 1; }
 
   publish-artifacts:
     runs-on: ubuntu-26.04
