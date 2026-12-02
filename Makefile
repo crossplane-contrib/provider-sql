@@ -32,9 +32,9 @@ GO111MODULE = on
 
 # ====================================================================================
 # Setup Kubernetes tools
-KIND_NODE_IMAGE_TAG ?= v1.36.4
+KIND_NODE_IMAGE_TAG ?= v1.36.7
 KIND_VERSION ?= v0.33.0
-KUBECTL_VERSION ?= v1.36.4
+KUBECTL_VERSION ?= v1.36.7
 CROSSPLANE_CLI_VERSION ?= v2.3.3
 -include build/makelib/k8s_tools.mk
 
