@@ -46,6 +46,12 @@ const (
 	errDropExtension   = "cannot drop extension"
 )
 
+// SetupGated adds a controller that reconciles Extension managed resources,
+// once its CRD is available.
+func SetupGated(mgr ctrl.Manager, o xpcontroller.Options) error {
+	return setup.SetupGated(mgr, o, Setup, namespacedv1alpha1.ExtensionGroupVersionKind)
+}
+
 // Setup adds a controller that reconciles Extension managed resources.
 func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
 	t := resource.NewProviderConfigUsageTracker(mgr.GetClient(), &namespacedv1alpha1.ProviderConfigUsage{})

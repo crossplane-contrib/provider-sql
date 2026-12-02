@@ -27,6 +27,7 @@ import (
 	"github.com/lib/pq"
 	"github.com/pkg/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -58,13 +59,20 @@ const (
 	errSetRoleConfigs            = "cannot set role configuration parameters"
 )
 
+// SetupGated adds a controller that reconciles Role managed resources,
+// once its CRD is available.
+func SetupGated(mgr ctrl.Manager, o xpcontroller.Options) error {
+	return setup.SetupGated(mgr, o, Setup, namespacedv1alpha1.RoleGroupVersionKind)
+}
+
 // Setup adds a controller that reconciles Role managed resources.
 func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
 	t := resource.NewProviderConfigUsageTracker(mgr.GetClient(), &namespacedv1alpha1.ProviderConfigUsage{})
 	return setup.Setup(mgr, o, setup.ControllerConfig{
-		GVK:      namespacedv1alpha1.RoleGroupVersionKind,
-		Resource: &namespacedv1alpha1.Role{},
-		List:     &namespacedv1alpha1.RoleList{},
+		GVK:       namespacedv1alpha1.RoleGroupVersionKind,
+		Resource:  &namespacedv1alpha1.Role{},
+		List:      &namespacedv1alpha1.RoleList{},
+		SecretRef: passwordSecretRef,
 		Connector: managed.WithTypedExternalConnector(&connector{
 			kube:      mgr.GetClient(),
 			apiReader: mgr.GetAPIReader(),
@@ -396,35 +404,10 @@ func (c *external) Delete(ctx context.Context, mg *namespacedv1alpha1.Role) (man
 }
 
 func upToDate(observed *namespacedv1alpha1.RoleParameters, desired *namespacedv1alpha1.RoleParameters) bool {
-	if observed.ConnectionLimit != desired.ConnectionLimit {
-		return false
-	}
-	if observed.Privileges.SuperUser != desired.Privileges.SuperUser {
-		return false
-	}
-	if observed.Privileges.Inherit != desired.Privileges.Inherit {
-		return false
-	}
-	if observed.Privileges.CreateDb != desired.Privileges.CreateDb {
-		return false
-	}
-	if observed.Privileges.CreateRole != desired.Privileges.CreateRole {
-		return false
-	}
-	if observed.Privileges.Login != desired.Privileges.Login {
-		return false
-	}
-	if observed.Privileges.Replication != desired.Privileges.Replication {
-		return false
-	}
-	if observed.Privileges.BypassRls != desired.Privileges.BypassRls {
-		return false
-	}
-	if !cmp.Equal(observed.ConfigurationParameters, desired.ConfigurationParameters,
-		cmpopts.SortSlices(func(o, d namespacedv1alpha1.RoleConfigurationParameter) bool { return o.Name < d.Name })) {
-		return false
-	}
-	return true
+	return cmp.Equal(observed, desired,
+		cmpopts.IgnoreFields(namespacedv1alpha1.RoleParameters{}, "PasswordSecretRef", "PasswordRotationTrigger"),
+		cmpopts.SortSlices(func(o, d namespacedv1alpha1.RoleConfigurationParameter) bool { return o.Name < d.Name }),
+	)
 }
 
 func lateInit(observed *namespacedv1alpha1.RoleParameters, desired *namespacedv1alpha1.RoleParameters) bool {
@@ -468,4 +451,15 @@ func lateInit(observed *namespacedv1alpha1.RoleParameters, desired *namespacedv1
 
 func (c *external) Disconnect(ctx context.Context) error {
 	return nil
+}
+
+// passwordSecretRef returns the Secret referenced by the passwordSecretRef of
+// a Role, and false if it references none.
+func passwordSecretRef(o client.Object) (types.NamespacedName, bool) {
+	cr, ok := o.(*namespacedv1alpha1.Role)
+	if !ok || cr.Spec.ForProvider.PasswordSecretRef == nil {
+		return types.NamespacedName{}, false
+	}
+	ref := cr.Spec.ForProvider.PasswordSecretRef
+	return types.NamespacedName{Namespace: o.GetNamespace(), Name: ref.Name}, true
 }

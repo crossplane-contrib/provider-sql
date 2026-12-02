@@ -1116,6 +1116,12 @@ func selectTableGrantQueryWithVersion(gp v1alpha1.GrantParameters, q *xsql.Query
 	return nil
 }
 
+// SetupGated adds a controller that reconciles Grant managed resources,
+// once its CRD is available.
+func SetupGated(mgr ctrl.Manager, o xpcontroller.Options) error {
+	return setup.SetupGated(mgr, o, Setup, v1alpha1.GrantGroupVersionKind)
+}
+
 // Setup adds a controller that reconciles Grant managed resources.
 func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
 	t := resource.NewProviderConfigUsageTracker(mgr.GetClient(), &v1alpha1.ProviderConfigUsage{})
@@ -1125,7 +1131,7 @@ func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
 		List:     &v1alpha1.GrantList{},
 		Connector: managed.WithTypedExternalConnector(&connector{
 			kube:  mgr.GetClient(),
-			log:   o.Logger,
+			log:   o.Logger.WithValues("controller", managed.ControllerName(v1alpha1.GrantGroupVersionKind.GroupKind().String())),
 			track: t.Track,
 			newDB: postgresql.NewWithPasswordProvider,
 		}),

@@ -51,6 +51,12 @@ const (
 	errCannotGetGrants = "cannot get current grants"
 )
 
+// SetupGated adds a controller that reconciles Grant managed resources,
+// once its CRD is available.
+func SetupGated(mgr ctrl.Manager, o xpcontroller.Options) error {
+	return setup.SetupGated(mgr, o, Setup, v1alpha1.GrantGroupVersionKind)
+}
+
 // Setup adds a controller that reconciles Grant managed resources.
 func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
 	t := resource.NewLegacyProviderConfigUsageTracker(mgr.GetClient(), &v1alpha1.ProviderConfigUsage{})

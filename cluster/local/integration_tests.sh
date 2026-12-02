@@ -545,6 +545,8 @@ EOF
     fi
     sleep $step
   done
+  "${KUBECTL}" wait --for=condition=Established --timeout=60s \
+    crd/databases.mssql.sql.crossplane.io crd/grants.mssql.sql.crossplane.io crd/users.mssql.sql.crossplane.io
   echo_step_completed
 
   TLS=true API_TYPE="cluster" run_test integration_tests_mssql

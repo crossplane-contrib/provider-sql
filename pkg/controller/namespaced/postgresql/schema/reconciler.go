@@ -50,6 +50,12 @@ const (
 	errAlterSchema  = "cannot alter schema"
 )
 
+// SetupGated adds a controller that reconciles Schema managed resources,
+// once its CRD is available.
+func SetupGated(mgr ctrl.Manager, o xpcontroller.Options) error {
+	return setup.SetupGated(mgr, o, Setup, namespacedv1alpha1.SchemaGroupVersionKind)
+}
+
 // Setup adds a controller that reconciles Schema managed resources.
 func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
 	t := resource.NewProviderConfigUsageTracker(mgr.GetClient(), &namespacedv1alpha1.ProviderConfigUsage{})

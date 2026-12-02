@@ -59,13 +59,20 @@ const (
 	errGetPasswordSecretFailed = "cannot get password secret"
 )
 
+// SetupGated adds a controller that reconciles User managed resources,
+// once its CRD is available.
+func SetupGated(mgr ctrl.Manager, o xpcontroller.Options) error {
+	return setup.SetupGated(mgr, o, Setup, v1alpha1.UserGroupVersionKind)
+}
+
 // Setup adds a controller that reconciles User managed resources.
 func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
 	t := resource.NewLegacyProviderConfigUsageTracker(mgr.GetClient(), &v1alpha1.ProviderConfigUsage{})
 	return setup.Setup(mgr, o, setup.ControllerConfig{
-		GVK:      v1alpha1.UserGroupVersionKind,
-		Resource: &v1alpha1.User{},
-		List:     &v1alpha1.UserList{},
+		GVK:       v1alpha1.UserGroupVersionKind,
+		Resource:  &v1alpha1.User{},
+		List:      &v1alpha1.UserList{},
+		SecretRef: passwordSecretRef,
 		Connector: managed.WithTypedExternalConnector(&connector{
 			kube:      mgr.GetClient(),
 			track:     t.Track,
@@ -324,4 +331,15 @@ func (c *external) Delete(ctx context.Context, mg *v1alpha1.User) (managed.Exter
 	}
 
 	return managed.ExternalDelete{}, nil
+}
+
+// passwordSecretRef returns the Secret referenced by the passwordSecretRef of
+// a User, and false if it references none.
+func passwordSecretRef(o client.Object) (types.NamespacedName, bool) {
+	cr, ok := o.(*v1alpha1.User)
+	if !ok || cr.Spec.ForProvider.PasswordSecretRef == nil {
+		return types.NamespacedName{}, false
+	}
+	ref := cr.Spec.ForProvider.PasswordSecretRef
+	return types.NamespacedName{Namespace: ref.Namespace, Name: ref.Name}, true
 }

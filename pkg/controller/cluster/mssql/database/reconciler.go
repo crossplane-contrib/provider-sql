@@ -51,6 +51,12 @@ const (
 	errDropDB   = "cannot drop database"
 )
 
+// SetupGated adds a controller that reconciles Database managed resources,
+// once its CRD is available.
+func SetupGated(mgr ctrl.Manager, o xpcontroller.Options) error {
+	return setup.SetupGated(mgr, o, Setup, clusterv1alpha1.DatabaseGroupVersionKind)
+}
+
 // Setup adds a controller that reconciles Database managed resources.
 func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
 	t := resource.NewLegacyProviderConfigUsageTracker(mgr.GetClient(), &clusterv1alpha1.ProviderConfigUsage{})

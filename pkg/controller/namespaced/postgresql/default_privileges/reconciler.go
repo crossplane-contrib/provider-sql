@@ -57,6 +57,12 @@ const (
 	errUnknownGrant            = "cannot identify grant type based on passed params"
 )
 
+// SetupGated adds a controller that reconciles DefaultPrivileges managed resources,
+// once its CRD is available.
+func SetupGated(mgr ctrl.Manager, o xpcontroller.Options) error {
+	return setup.SetupGated(mgr, o, Setup, v1alpha1.DefaultPrivilegesGroupVersionKind)
+}
+
 // Setup adds a controller that reconciles DefaultPrivileges managed resources.
 func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
 	t := resource.NewProviderConfigUsageTracker(mgr.GetClient(), &v1alpha1.ProviderConfigUsage{})

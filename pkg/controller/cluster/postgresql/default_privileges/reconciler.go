@@ -57,6 +57,12 @@ const (
 	errSchemaWithSchemaType    = "schema must not be set when objectType is schema"
 )
 
+// SetupGated adds a controller that reconciles DefaultPrivileges managed resources,
+// once its CRD is available.
+func SetupGated(mgr ctrl.Manager, o xpcontroller.Options) error {
+	return setup.SetupGated(mgr, o, Setup, v1alpha1.DefaultPrivilegesGroupVersionKind)
+}
+
 // Setup adds a controller that reconciles DefaultPrivileges managed resources.
 func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
 	t := resource.NewLegacyProviderConfigUsageTracker(mgr.GetClient(), &v1alpha1.ProviderConfigUsage{})

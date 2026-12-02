@@ -25,10 +25,13 @@ import (
 	"github.com/crossplane/crossplane-runtime/v2/pkg/reconciler/managed"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/resource"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/statemetrics"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
+
+	"github.com/crossplane-contrib/provider-sql/pkg/controller/secretwatch"
 )
 
 const maxConcurrency = 5
@@ -40,43 +43,68 @@ type ControllerConfig struct {
 	List      resource.ManagedList
 	Connector managed.ReconcilerOption
 	ExtraOpts []managed.ReconcilerOption
+
+	// SecretRef, when set, requeues resources whose passwordSecretRef Secret changes.
+	SecretRef secretwatch.SecretRefFn
 }
 
-// Setup registers a managed resource controller with safe-start support.
-// The actual controller creation is deferred until the corresponding CRD becomes available.
-func Setup(mgr ctrl.Manager, o xpcontroller.Options, cfg ControllerConfig) error {
+// SetupGated registers setupFn to run once the CRDs for gvks are available (safe start),
+// the same way upjet and provider-kubernetes do. The gate calls setupFn in its own goroutine,
+// so errors are logged; o.Logger is used since the controller-runtime logger is discarded
+// unless --debug is set.
+func SetupGated(mgr ctrl.Manager, o xpcontroller.Options,
+	setupFn func(ctrl.Manager, xpcontroller.Options) error, gvks ...schema.GroupVersionKind) error {
 	o.Gate.Register(func() {
-		name := managed.ControllerName(cfg.GVK.GroupKind().String())
-
-		opts := []managed.ReconcilerOption{
-			cfg.Connector,
-			managed.WithLogger(o.Logger.WithValues("controller", name)),
-			managed.WithPollInterval(o.PollInterval),
-			managed.WithRecorder(event.NewAPIRecorder(mgr.GetEventRecorderFor(name))),
+		if err := setupFn(mgr, o); err != nil {
+			o.Logger.Info("unable to setup reconciler", "gvks", fmt.Sprint(gvks), "error", err)
 		}
-		opts = append(opts, cfg.ExtraOpts...)
-		if o.Features.Enabled(feature.EnableBetaManagementPolicies) {
-			opts = append(opts, managed.WithManagementPolicies())
-		}
+	}, gvks...)
+	return nil
+}
 
-		r := managed.NewReconciler(mgr, resource.ManagedKind(cfg.GVK), opts...)
+// Setup creates the managed resource controller for cfg and adds it to mgr.
+func Setup(mgr ctrl.Manager, o xpcontroller.Options, cfg ControllerConfig) error {
+	name := managed.ControllerName(cfg.GVK.GroupKind().String())
 
-		if err := mgr.Add(statemetrics.NewMRStateRecorder(
-			mgr.GetClient(), o.Logger, o.MetricOptions.MRStateMetrics,
-			cfg.List, o.MetricOptions.PollStateMetricInterval,
-		)); err != nil {
-			panic(fmt.Errorf("cannot setup %s controller: %w", cfg.GVK.Kind, err))
-		}
+	opts := []managed.ReconcilerOption{
+		cfg.Connector,
+		managed.WithLogger(o.Logger.WithValues("controller", name)),
+		managed.WithPollInterval(o.PollInterval),
+		managed.WithRecorder(event.NewAPIRecorder(mgr.GetEventRecorderFor(name))),
+	}
+	opts = append(opts, cfg.ExtraOpts...)
+	if o.Features.Enabled(feature.EnableBetaManagementPolicies) {
+		opts = append(opts, managed.WithManagementPolicies())
+	}
 
-		if err := ctrl.NewControllerManagedBy(mgr).
-			Named(name).
-			For(cfg.Resource).
-			WithOptions(controller.Options{
-				MaxConcurrentReconciles: maxConcurrency,
-			}).
-			Complete(r); err != nil {
-			panic(fmt.Errorf("cannot setup %s controller: %w", cfg.GVK.Kind, err))
+	r := managed.NewReconciler(mgr, resource.ManagedKind(cfg.GVK), opts...)
+
+	if err := mgr.Add(statemetrics.NewMRStateRecorder(
+		mgr.GetClient(), o.Logger, o.MetricOptions.MRStateMetrics,
+		cfg.List, o.MetricOptions.PollStateMetricInterval,
+	)); err != nil {
+		return fmt.Errorf("cannot setup %s controller: %w", cfg.GVK.Kind, err)
+	}
+
+	b := ctrl.NewControllerManagedBy(mgr).
+		Named(name).
+		For(cfg.Resource).
+		WithOptions(controller.Options{
+			MaxConcurrentReconciles: maxConcurrency,
+		})
+	if cfg.SecretRef != nil {
+		// Registered in the gate callback since the CRD may only appear after start;
+		// client-go indexes the items an informer already holds when an indexer is added late.
+		h, err := secretwatch.PasswordSecretRef(mgr, o.Logger, cfg.Resource, cfg.List, cfg.SecretRef)
+		if err != nil {
+			return fmt.Errorf("cannot setup %s controller: %w", cfg.GVK.Kind, err)
 		}
-	}, cfg.GVK)
+		// Metadata only: the handler needs just the Secret key, so with --enable-secret-cache=false
+		// no full Secret informer is started and Secret data never lands in memory.
+		b = b.WatchesMetadata(&corev1.Secret{}, h)
+	}
+	if err := b.Complete(r); err != nil {
+		return fmt.Errorf("cannot setup %s controller: %w", cfg.GVK.Kind, err)
+	}
 	return nil
 }

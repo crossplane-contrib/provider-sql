@@ -21,6 +21,7 @@ import (
 	"fmt"
 
 	"github.com/pkg/errors"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -55,13 +56,20 @@ const (
 	errGetPasswordSecretFailed = "cannot get password secret"
 )
 
+// SetupGated adds a controller that reconciles User managed resources,
+// once its CRD is available.
+func SetupGated(mgr ctrl.Manager, o xpcontroller.Options) error {
+	return setup.SetupGated(mgr, o, Setup, namespacedv1alpha1.UserGroupVersionKind)
+}
+
 // Setup adds a controller that reconciles User managed resources.
 func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
 	t := resource.NewProviderConfigUsageTracker(mgr.GetClient(), &namespacedv1alpha1.ProviderConfigUsage{})
 	return setup.Setup(mgr, o, setup.ControllerConfig{
-		GVK:      namespacedv1alpha1.UserGroupVersionKind,
-		Resource: &namespacedv1alpha1.User{},
-		List:     &namespacedv1alpha1.UserList{},
+		GVK:       namespacedv1alpha1.UserGroupVersionKind,
+		Resource:  &namespacedv1alpha1.User{},
+		List:      &namespacedv1alpha1.UserList{},
+		SecretRef: passwordSecretRef,
 		Connector: managed.WithTypedExternalConnector(&connector{
 			kube:      mgr.GetClient(),
 			track:     t.Track,
@@ -308,4 +316,15 @@ func (c *external) Delete(ctx context.Context, mg *namespacedv1alpha1.User) (man
 	}
 
 	return managed.ExternalDelete{}, nil
+}
+
+// passwordSecretRef returns the Secret referenced by the passwordSecretRef of
+// a User, and false if it references none.
+func passwordSecretRef(o client.Object) (types.NamespacedName, bool) {
+	cr, ok := o.(*namespacedv1alpha1.User)
+	if !ok || cr.Spec.ForProvider.PasswordSecretRef == nil {
+		return types.NamespacedName{}, false
+	}
+	ref := cr.Spec.ForProvider.PasswordSecretRef
+	return types.NamespacedName{Namespace: o.GetNamespace(), Name: ref.Name}, true
 }

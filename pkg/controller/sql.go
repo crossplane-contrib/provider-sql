@@ -48,3 +48,22 @@ func Setup(mgr ctrl.Manager, l controller.Options) error {
 	}
 	return nil
 }
+
+// SetupGated creates all controllers like Setup, but managed resource controllers
+// wait for their CRDs to be available (safe start).
+func SetupGated(mgr ctrl.Manager, l controller.Options) error {
+	for _, setup := range []func(ctrl.Manager, controller.Options) error{
+		clustermssql.SetupGated,
+		clustermysql.SetupGated,
+		clusterpostgresql.SetupGated,
+		namespacedmssql.SetupGated,
+		namespacedmysql.SetupGated,
+		namespacedpostgresql.SetupGated,
+		postgresqltls.Setup,
+	} {
+		if err := setup(mgr, l); err != nil {
+			return err
+		}
+	}
+	return nil
+}
