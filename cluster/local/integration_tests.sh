@@ -38,7 +38,7 @@ eval "$(make --no-print-directory -C "${projectdir}" build.vars)"
 
 # ------------------------------
 
-K8S_CLUSTER="${K8S_CLUSTER:-${BUILD_REGISTRY}-inttests}"
+K8S_CLUSTER="${KIND_CLUSTER_NAME:-${BUILD_REGISTRY}-inttests}"
 
 PACKAGE_NAME="provider-sql"
 MARIADB_ROOT_PW=$(openssl rand -base64 32)

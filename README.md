@@ -96,7 +96,7 @@ Options (pass as `make` variables, e.g. `make e2e ENGINE=postgresql`):
 | `POSTGRES_VERSION` | `18` | PostgreSQL server image version. |
 | `MSSQL_IMAGE` | `mcr.microsoft.com/mssql/server:2019-CU32-ubuntu-20.04` | MSSQL server image. |
 | `KIND_NODE_IMAGE_TAG` | see `Makefile` | kind node image tag (Kubernetes version). |
-| `K8S_CLUSTER` | `<BUILD_REGISTRY>-inttests` | kind cluster name. |
+| `KIND_CLUSTER_NAME` | `local-dev` | kind cluster name. |
 | `CROSSPLANE_HELM_CHANNEL` | `stable` | Crossplane Helm chart channel. |
 | `CROSSPLANE_HELM_CHART_VERSION` | latest in channel | Crossplane Helm chart version. |
 
@@ -104,7 +104,7 @@ A preserved cluster can hold leftover database resources from a failed run.
 If the next run fails on them, delete the cluster:
 
 ```console
-kind delete cluster --name <K8S_CLUSTER>
+kind delete cluster --name <KIND_CLUSTER_NAME>
 ```
 
 ## Developing locally
