@@ -25,7 +25,15 @@ import (
 	"github.com/crossplane/crossplane-runtime/v2/pkg/resource"
 
 	"github.com/crossplane-contrib/provider-sql/apis/cluster/mysql/v1alpha1"
+	"github.com/crossplane-contrib/provider-sql/pkg/controller/setup"
 )
+
+// SetupGated adds a controller that reconciles ProviderConfigs by accounting for
+// their current usage, once their CRDs are available.
+func SetupGated(mgr ctrl.Manager, o controller.Options) error {
+	return setup.SetupGated(mgr, o, Setup,
+		v1alpha1.ProviderConfigGroupVersionKind, v1alpha1.ProviderConfigUsageGroupVersionKind)
+}
 
 // Setup adds a controller that reconciles ProviderConfigs by accounting for
 // their current usage.
