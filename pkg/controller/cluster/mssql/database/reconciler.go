@@ -69,6 +69,9 @@ func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
 			track:     t.Track,
 			newClient: mssql.New,
 		}),
+		ExtraOpts: []managed.ReconcilerOption{
+			managed.WithProviderConfigUsageCleaner(t),
+		},
 	})
 }
 

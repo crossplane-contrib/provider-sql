@@ -98,7 +98,9 @@ func Setup(mgr ctrl.Manager, o xpcontroller.Options, cfg ControllerConfig) error
 		if err != nil {
 			return fmt.Errorf("cannot setup %s controller: %w", cfg.GVK.Kind, err)
 		}
-		b = b.Watches(&corev1.Secret{}, h)
+		// Metadata only: the handler needs just the Secret key, and with --enable-secret-cache=false
+		// no full Secret informer is started, so Secret data never lands in memory.
+		b = b.WatchesMetadata(&corev1.Secret{}, h)
 	}
 	if err := b.Complete(r); err != nil {
 		return fmt.Errorf("cannot setup %s controller: %w", cfg.GVK.Kind, err)

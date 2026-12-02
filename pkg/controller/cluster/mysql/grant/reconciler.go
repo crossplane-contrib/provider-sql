@@ -79,6 +79,7 @@ func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
 			newDB: mysql.NewWithPasswordProvider,
 		}),
 		ExtraOpts: []managed.ReconcilerOption{
+			managed.WithProviderConfigUsageCleaner(t),
 			managed.WithReferenceResolver(managed.NewAPISimpleReferenceResolver(mgr.GetClient())),
 		},
 	})
