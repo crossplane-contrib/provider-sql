@@ -574,7 +574,10 @@ EOF
 
   echo_step "waiting for cluster-wide MSSQL CRDs to be installed"
   crds=(databases.mssql.sql.crossplane.io grants.mssql.sql.crossplane.io users.mssql.sql.crossplane.io)
-  "${KUBECTL}" wait --for=create --for=condition=Established --timeout=60s crd "${crds[@]}"
+  # One CRD per call: with several names, --for=create returns as soon as any of them exists.
+  for crd in "${crds[@]}"; do
+    "${KUBECTL}" wait --for=create --for=condition=Established --timeout=60s "crd/${crd}"
+  done
   echo_step_completed
 
   TLS=true API_TYPE="cluster" run_test integration_tests_mssql
