@@ -254,7 +254,11 @@ func (c *external) Observe(ctx context.Context, mg *v1alpha1.DefaultPrivileges) 
 	var defaultPrivileges []string
 
 	rows, err := c.db.Query(ctx, query)
-	if xsql.IsNoRows(err) {
+	// 3D000: the database is gone, and pg_default_acl went with it. Only
+	// when it is named: the ProviderConfig's default may have changed since.
+	// https://www.postgresql.org/docs/current/sql-alterdefaultprivileges.html
+	gone := postgresql.IsInvalidCatalog(err) && gp.Database != nil
+	if xsql.IsNoRows(err) || gone {
 		return managed.ExternalObservation{ResourceExists: false}, nil
 	}
 
