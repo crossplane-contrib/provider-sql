@@ -17,8 +17,11 @@ limitations under the License.
 package main
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/lib/pq"
@@ -27,6 +30,7 @@ import (
 
 	"github.com/alecthomas/kingpin/v2"
 	"github.com/go-logr/logr"
+	authv1 "k8s.io/api/authorization/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -38,10 +42,12 @@ import (
 
 	xpcontroller "github.com/crossplane/crossplane-runtime/v2/pkg/controller"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/feature"
+	"github.com/crossplane/crossplane-runtime/v2/pkg/gate"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/logging"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/ratelimiter"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/reconciler/customresourcesgate"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/statemetrics"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/crossplane-contrib/provider-sql/apis"
 	"github.com/crossplane-contrib/provider-sql/pkg/controller"
@@ -118,20 +124,62 @@ func main() {
 		GlobalRateLimiter:       ratelimiter.NewGlobal(*maxReconcileRate),
 		Features:                &feature.Flags{},
 		MetricOptions:           &mo,
-		Groups: []string{
-			"mssql.sql.crossplane.io",
-			"mssql.sql.m.crossplane.io",
-			"mysql.sql.crossplane.io",
-			"mysql.sql.m.crossplane.io",
-			"postgresql.sql.crossplane.io",
-			"postgresql.sql.m.crossplane.io",
-		},
 	}
 	if *enableManagementPolicies {
 		o.Features.Enable(feature.EnableBetaManagementPolicies)
 		log.Info("Beta feature enabled", "flag", feature.EnableBetaManagementPolicies)
 	}
 
-	kingpin.FatalIfError(controller.Setup(mgr, o), "Cannot setup SQL controllers")
+	// The CRD gate needs get/list/watch on CRDs, which installs with hand-managed RBAC may not grant.
+	// Those start ungated, as they did before safe start, so cache sync cannot time out and crash-loop.
+	precheckCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	canSafeStart, err := canWatchCRD(precheckCtx, mgr)
+	kingpin.FatalIfError(err, "SafeStart precheck failed")
+	if canSafeStart {
+		crdGate := new(gate.Gate[schema.GroupVersionKind])
+		o.Gate = crdGate
+		gateOpts := xpcontroller.Options{
+			Gate:                    crdGate,
+			Logger:                  log,
+			MaxConcurrentReconciles: 1,
+			Groups: []string{
+				"mssql.sql.crossplane.io",
+				"mssql.sql.m.crossplane.io",
+				"mysql.sql.crossplane.io",
+				"mysql.sql.m.crossplane.io",
+				"postgresql.sql.crossplane.io",
+				"postgresql.sql.m.crossplane.io",
+			},
+		}
+		kingpin.FatalIfError(customresourcesgate.Setup(mgr, gateOpts), "Cannot setup CRD gate controller")
+		kingpin.FatalIfError(controller.SetupGated(mgr, o), "Cannot setup SQL controllers")
+	} else {
+		log.Info("Provider has missing RBAC permissions for watching CRDs, controller SafeStart capability will be disabled")
+		kingpin.FatalIfError(controller.Setup(mgr, o), "Cannot setup SQL controllers")
+	}
 	kingpin.FatalIfError(mgr.Start(ctrl.SetupSignalHandler()), "Cannot start controller manager")
+}
+
+// canWatchCRD reports whether the provider may get, list and watch CRDs, which the CRD gate needs.
+// provider-kubernetes and the upjet provider template run the same check.
+func canWatchCRD(ctx context.Context, mgr ctrl.Manager) (bool, error) {
+	for _, verb := range []string{"get", "list", "watch"} {
+		sar := &authv1.SelfSubjectAccessReview{
+			Spec: authv1.SelfSubjectAccessReviewSpec{
+				ResourceAttributes: &authv1.ResourceAttributes{
+					Group:    "apiextensions.k8s.io",
+					Resource: "customresourcedefinitions",
+					Verb:     verb,
+				},
+			},
+		}
+		if err := mgr.GetClient().Create(ctx, sar); err != nil {
+			return false, fmt.Errorf("unable to perform RBAC check for verb %s on CustomResourceDefinitions: %w", verb, err)
+		}
+		if !sar.Status.Allowed {
+			return false, nil
+		}
+	}
+	return true, nil
 }

@@ -124,17 +124,65 @@ setup_crossplane() {
   echo_info "using crossplane version ${chart_version}"
   echo
 
+  # Disable the default ManagedResourceActivationPolicy that activates all resources,
+  # so we can test safe-start with selective activation policies.
   "${HELM}" install crossplane --namespace crossplane-system --create-namespace \
     crossplane-channel/crossplane \
-    --version "${chart_version}" --wait
+    --version "${chart_version}" --wait --set 'provider.defaultActivations={}'
 }
 
 setup_provider() {
+  echo_sub_step "applying ManagedResourceActivationPolicy to disable cluster-wide MSSQL"
+  "${KUBECTL}" apply -f "${projectdir}/examples/activation-policy-no-cluster-mssql.yaml"
+
   echo_step "deploying provider via local.xpkg.deploy"
   make -C "${projectdir}" local.xpkg.deploy.provider.${PACKAGE_NAME} KIND_CLUSTER_NAME="${K8S_CLUSTER}"
 
   echo_step "waiting for provider to be installed"
   "${KUBECTL}" wait "provider.pkg.crossplane.io/${PACKAGE_NAME}" --for=condition=healthy --timeout=60s
+
+  # MRD activation is one-way: a rerun on a cluster kept with skipcleanup=true
+  # still has the CRDs, so the safe-start checks would fail there.
+  safe_start_checks=true
+  if "${KUBECTL}" get crd databases.mssql.sql.crossplane.io >/dev/null 2>&1; then
+    echo_warn "cluster-wide MSSQL CRDs left by a previous run; skipping safe-start checks"
+    safe_start_checks=false
+    provider_started=$(date +%s)
+    return
+  fi
+
+  echo_step "verifying cluster-wide MSSQL CRDs are NOT installed"
+  if "${KUBECTL}" get crd databases.mssql.sql.crossplane.io 2>/dev/null; then
+    echo_error "cluster-wide MSSQL Database CRD should not be installed"
+  fi
+  if "${KUBECTL}" get crd grants.mssql.sql.crossplane.io 2>/dev/null; then
+    echo_error "cluster-wide MSSQL Grant CRD should not be installed"
+  fi
+  if "${KUBECTL}" get crd users.mssql.sql.crossplane.io 2>/dev/null; then
+    echo_error "cluster-wide MSSQL User CRD should not be installed"
+  fi
+  echo_step_completed
+
+  echo_step "verifying namespaced MSSQL CRDs ARE installed"
+  "${KUBECTL}" get crd databases.mssql.sql.m.crossplane.io || echo_error "namespaced MSSQL Database CRD should be installed"
+  "${KUBECTL}" get crd grants.mssql.sql.m.crossplane.io || echo_error "namespaced MSSQL Grant CRD should be installed"
+  "${KUBECTL}" get crd users.mssql.sql.m.crossplane.io || echo_error "namespaced MSSQL User CRD should be installed"
+  echo_step_completed
+
+  provider_started=$(date +%s)
+}
+
+# An ungated provider exits when its cache sync times out (120s) on a missing CRD,
+# so any restart means safe start did not hold.
+assert_provider_not_restarted() {
+  echo_step "verifying the provider never restarted"
+  restarts=$("${KUBECTL}" -n crossplane-system get pods -l "pkg.crossplane.io/provider=${PACKAGE_NAME}" \
+    -o jsonpath='{.items[*].status.containerStatuses[*].restartCount}')
+  [[ -n "${restarts}" ]] || echo_error "no provider pods found"
+  for r in ${restarts}; do
+    [[ "${r}" == 0 ]] || echo_error "provider restarted (restartCount: ${restarts})"
+  done
+  echo_step_completed
 }
 
 cleanup_provider() {
@@ -142,6 +190,8 @@ cleanup_provider() {
 
   "${KUBECTL}" delete provider.pkg.crossplane.io "${PACKAGE_NAME}"
   "${KUBECTL}" delete deploymentruntimeconfig.pkg.crossplane.io runtimeconfig-${PACKAGE_NAME}
+  "${KUBECTL}" delete managedresourceactivationpolicy.apiextensions.crossplane.io disable-cluster-mssql --ignore-not-found=true
+  "${KUBECTL}" delete managedresourceactivationpolicy.apiextensions.crossplane.io enable-cluster-mssql --ignore-not-found=true
 
   echo_step "waiting for provider pods to be deleted"
   timeout=60
@@ -498,8 +548,44 @@ fi
 
 # no TLS=false variant - MSSQL uses built-in encryption
 if db_selected mssql; then
+  # Enable cluster-wide MSSQL CRDs before running cluster MSSQL tests.
+  # The initial activation policy excludes them to test safe-start.
+  # Hold the CRDs back past the 120s cache-sync timeout.
+  # A provider without safe start exits then
+  # and restarts, and assert_provider_not_restarted catches it; if we activated sooner, an ungated
+  # provider would pass too.
+  # The extra 30s covers the manager starting before provider_started is set,
+  # and the time the restart takes to show up in restartCount.
+  # We only sleep for what is left: in a full run, the MySQL and PostgreSQL tests already take longer than that.
+  held=$(( $(date +%s) - provider_started ))
+  if [[ "${safe_start_checks}" == true ]] && (( held < 150 )); then
+    echo_step "holding back cluster-wide MSSQL CRDs for another $(( 150 - held ))s"
+    sleep $(( 150 - held ))
+  fi
+  assert_provider_not_restarted
+
+  echo_step "creating activation policy to enable cluster-wide MSSQL"
+  "${KUBECTL}" apply -f - <<EOF
+apiVersion: apiextensions.crossplane.io/v1alpha1
+kind: ManagedResourceActivationPolicy
+metadata:
+  name: enable-cluster-mssql
+spec:
+  activate:
+  - "*.mssql.sql.crossplane.io"
+EOF
+
+  echo_step "waiting for cluster-wide MSSQL CRDs to be installed"
+  crds=(databases.mssql.sql.crossplane.io grants.mssql.sql.crossplane.io users.mssql.sql.crossplane.io)
+  # One CRD per call: with several names, --for=create returns as soon as any of them exists.
+  for crd in "${crds[@]}"; do
+    "${KUBECTL}" wait --for=create --for=condition=Established --timeout=60s "crd/${crd}"
+  done
+  echo_step_completed
+
   TLS=true API_TYPE="cluster" run_test integration_tests_mssql
   TLS=true API_TYPE="namespaced" run_test integration_tests_mssql
 fi
 
+assert_provider_not_restarted
 integration_tests_end
