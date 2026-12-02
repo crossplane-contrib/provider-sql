@@ -48,10 +48,9 @@ type ControllerConfig struct {
 	SecretRef secretwatch.SecretRefFn
 }
 
-// SetupGated registers setupFn to run once the CRDs for gvks are available (safe start),
-// the same way upjet and provider-kubernetes do. The gate calls setupFn in its own goroutine,
-// so errors are logged; o.Logger is used since the controller-runtime logger is discarded
-// unless --debug is set.
+// SetupGated registers setupFn to run once the CRDs for gvks are available (safe start).
+// The gate runs setupFn in its own goroutine, so errors can only be logged.
+// They go to o.Logger because the controller-runtime logger is discarded unless --debug is set.
 func SetupGated(mgr ctrl.Manager, o xpcontroller.Options,
 	setupFn func(ctrl.Manager, xpcontroller.Options) error, gvks ...schema.GroupVersionKind) error {
 	o.Gate.Register(func() {
@@ -99,9 +98,7 @@ func Setup(mgr ctrl.Manager, o xpcontroller.Options, cfg ControllerConfig) error
 		if err != nil {
 			return fmt.Errorf("cannot setup %s controller: %w", cfg.GVK.Kind, err)
 		}
-		// Metadata only: the handler needs just the Secret key, so with --enable-secret-cache=false
-		// no full Secret informer is started and Secret data never lands in memory.
-		b = b.WatchesMetadata(&corev1.Secret{}, h)
+		b = b.Watches(&corev1.Secret{}, h)
 	}
 	if err := b.Complete(r); err != nil {
 		return fmt.Errorf("cannot setup %s controller: %w", cfg.GVK.Kind, err)

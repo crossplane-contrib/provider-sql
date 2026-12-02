@@ -130,8 +130,8 @@ func main() {
 		log.Info("Beta feature enabled", "flag", feature.EnableBetaManagementPolicies)
 	}
 
-	// Safe start needs CRD get/list/watch. Without it (RBAC managed by hand)
-	// start ungated, as before, instead of crash-looping on cache sync.
+	// The CRD gate needs get/list/watch on CRDs, which installs with hand-managed RBAC may not grant.
+	// Those start ungated, as they did before safe start, so cache sync cannot time out and crash-loop.
 	precheckCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	canSafeStart, err := canWatchCRD(precheckCtx, mgr)
@@ -161,8 +161,8 @@ func main() {
 	kingpin.FatalIfError(mgr.Start(ctrl.SetupSignalHandler()), "Cannot start controller manager")
 }
 
-// canWatchCRD reports whether the provider may get, list and watch CRDs,
-// which the CRD gate needs. Same check as provider-kubernetes.
+// canWatchCRD reports whether the provider may get, list and watch CRDs, which the CRD gate needs.
+// provider-kubernetes and the upjet provider template run the same check.
 func canWatchCRD(ctx context.Context, mgr ctrl.Manager) (bool, error) {
 	for _, verb := range []string{"get", "list", "watch"} {
 		sar := &authv1.SelfSubjectAccessReview{

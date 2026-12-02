@@ -43,8 +43,8 @@ func Setup(mgr ctrl.Manager, o controller.Options) error {
 	return nil
 }
 
-// SetupGated creates all MySQL controllers, gated on their CRDs being
-// available, and adds them to the supplied manager.
+// SetupGated creates all MySQL controllers and adds them to the supplied manager.
+// Each controller starts once its CRDs are available.
 func SetupGated(mgr ctrl.Manager, o controller.Options) error {
 	for _, setup := range []func(ctrl.Manager, controller.Options) error{
 		config.SetupGated,

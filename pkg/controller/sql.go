@@ -49,8 +49,8 @@ func Setup(mgr ctrl.Manager, l controller.Options) error {
 	return nil
 }
 
-// SetupGated creates all controllers like Setup, but managed resource controllers
-// wait for their CRDs to be available (safe start).
+// SetupGated creates the same controllers as Setup, but each one waits until its CRDs
+// are available (safe start). The PostgreSQL TLS controller starts right away.
 func SetupGated(mgr ctrl.Manager, l controller.Options) error {
 	for _, setup := range []func(ctrl.Manager, controller.Options) error{
 		clustermssql.SetupGated,

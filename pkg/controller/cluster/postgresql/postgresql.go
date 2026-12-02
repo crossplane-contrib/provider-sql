@@ -49,8 +49,8 @@ func Setup(mgr ctrl.Manager, o controller.Options) error {
 	return nil
 }
 
-// SetupGated creates all PostgreSQL controllers, gated on their CRDs being
-// available, and adds them to the supplied manager.
+// SetupGated creates all PostgreSQL controllers and adds them to the supplied manager.
+// Each controller starts once its CRDs are available.
 func SetupGated(mgr ctrl.Manager, o controller.Options) error {
 	for _, setup := range []func(ctrl.Manager, controller.Options) error{
 		config.SetupGated,
