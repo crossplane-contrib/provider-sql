@@ -70,6 +70,7 @@ func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
 			newClient: mssql.New,
 		}),
 		ExtraOpts: []managed.ReconcilerOption{
+			managed.WithProviderConfigUsageCleaner(t),
 			managed.WithReferenceResolver(managed.NewAPISimpleReferenceResolver(mgr.GetClient())),
 		},
 	})
