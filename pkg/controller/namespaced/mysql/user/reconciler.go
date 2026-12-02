@@ -23,6 +23,8 @@ import (
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/statemetrics"
 	"github.com/pkg/errors"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
@@ -41,6 +43,7 @@ import (
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 	"github.com/crossplane-contrib/provider-sql/pkg/controller/namespaced/mysql/provider"
 	"github.com/crossplane-contrib/provider-sql/pkg/controller/namespaced/mysql/tls"
+	"github.com/crossplane-contrib/provider-sql/pkg/controller/secretwatch"
 )
 
 const (
@@ -73,6 +76,10 @@ func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
 	if o.Features.Enabled(feature.EnableBetaManagementPolicies) {
 		reconcilerOptions = append(reconcilerOptions, managed.WithManagementPolicies())
 	}
+	h, err := secretwatch.PasswordSecretRef(mgr, o.Logger, &namespacedv1alpha1.User{}, &namespacedv1alpha1.UserList{}, passwordSecretRef)
+	if err != nil {
+		return err
+	}
 	r := managed.NewReconciler(mgr,
 		resource.ManagedKind(namespacedv1alpha1.UserGroupVersionKind),
 		reconcilerOptions...,
@@ -86,6 +93,9 @@ func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Named(name).
 		For(&namespacedv1alpha1.User{}).
+		// Metadata only: the handler needs just the Secret key, and with --enable-secret-cache=false
+		// no full Secret informer is started, so Secret data never lands in memory.
+		WatchesMetadata(&corev1.Secret{}, h).
 		WithOptions(controller.Options{
 			MaxConcurrentReconciles: maxConcurrency,
 		}).
@@ -157,24 +167,30 @@ func resourceOptionsToClauses(r *namespacedv1alpha1.ResourceOptions) []string {
 	return ro
 }
 
+// changedResourceOptions returns the desired clauses whose value differs from
+// the existing clause for the same option. Both inputs are built by
+// resourceOptionsToClauses, but they do not hold the same options: existing
+// holds every limit Observe reads from mysql.user, while desired holds only
+// the options set in the spec (an unset option is not managed). Clauses are
+// therefore matched by option name, not by position. A desired option that is
+// missing from existing cannot be compared and results in an error.
 func changedResourceOptions(existing []string, desired []string) ([]string, error) {
-	out := []string{}
-
-	// Make sure existing observation has at least as many items as
-	// desired. If it does not, then we cannot safely compare
-	// resource options.
-	if len(existing) < len(desired) {
-		return nil, errors.New(errCompareResourceOptions)
+	// Each clause is "<OPTION> <value>", see handleClause.
+	existingByOption := make(map[string]string, len(existing))
+	for _, clause := range existing {
+		option, _, _ := strings.Cut(clause, " ")
+		existingByOption[option] = clause
 	}
 
-	// The input slices here are outputted by resourceOptionsToClauses above.
-	// Because these are created by repeated calls to negateClause in the
-	// same order, we can rely on each clause being in the same array
-	// position in the 'desired' and 'existing' inputs.
-
-	for i, v := range desired {
-		if v != existing[i] {
-			out = append(out, v)
+	out := []string{}
+	for _, clause := range desired {
+		option, _, _ := strings.Cut(clause, " ")
+		current, ok := existingByOption[option]
+		if !ok {
+			return nil, errors.New(errCompareResourceOptions)
+		}
+		if current != clause {
+			out = append(out, clause)
 		}
 	}
 	return out, nil
@@ -541,21 +557,25 @@ func upToDate(observed *namespacedv1alpha1.UserParameters, desired *namespacedv1
 	if !authPluginEqual(observed.AuthenticationPlugin, desired.AuthenticationPlugin) {
 		return false
 	}
-	if desired.ResourceOptions == nil {
-		// Return true if there are no desired ResourceOptions
-		return true
+	// Compare only the options set in the spec, by value, with the same
+	// function Update uses to decide whether to run ALTER USER, so that
+	// Observe does not report drift that Update would not act on. If the
+	// options cannot be compared, report drift: Update then fails with
+	// errCompareResourceOptions instead of silently doing nothing.
+	changed, err := changedResourceOptions(
+		resourceOptionsToClauses(observed.ResourceOptions),
+		resourceOptionsToClauses(desired.ResourceOptions),
+	)
+	return err == nil && len(changed) == 0
+}
+
+// passwordSecretRef returns the Secret referenced by the passwordSecretRef of
+// a User, and false if it references none.
+func passwordSecretRef(o client.Object) (types.NamespacedName, bool) {
+	cr, ok := o.(*namespacedv1alpha1.User)
+	if !ok || cr.Spec.ForProvider.PasswordSecretRef == nil {
+		return types.NamespacedName{}, false
 	}
-	if observed.ResourceOptions.MaxQueriesPerHour != desired.ResourceOptions.MaxQueriesPerHour {
-		return false
-	}
-	if observed.ResourceOptions.MaxUpdatesPerHour != desired.ResourceOptions.MaxUpdatesPerHour {
-		return false
-	}
-	if observed.ResourceOptions.MaxConnectionsPerHour != desired.ResourceOptions.MaxConnectionsPerHour {
-		return false
-	}
-	if observed.ResourceOptions.MaxUserConnections != desired.ResourceOptions.MaxUserConnections {
-		return false
-	}
-	return true
+	ref := cr.Spec.ForProvider.PasswordSecretRef
+	return types.NamespacedName{Namespace: o.GetNamespace(), Name: ref.Name}, true
 }
