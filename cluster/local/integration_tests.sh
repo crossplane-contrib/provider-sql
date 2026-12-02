@@ -575,8 +575,10 @@ EOF
   echo_step "waiting for cluster-wide MSSQL CRDs to be installed"
   crds=(databases.mssql.sql.crossplane.io grants.mssql.sql.crossplane.io users.mssql.sql.crossplane.io)
   # One CRD per call: with several names, --for=create returns as soon as any of them exists.
+  # One --for per call: kubectl keeps only the last, so a combined call fails NotFound.
   for crd in "${crds[@]}"; do
-    "${KUBECTL}" wait --for=create --for=condition=Established --timeout=60s "crd/${crd}"
+    "${KUBECTL}" wait --for=create --timeout=60s "crd/${crd}"
+    "${KUBECTL}" wait --for=condition=Established --timeout=60s "crd/${crd}"
   done
   echo_step_completed
 
