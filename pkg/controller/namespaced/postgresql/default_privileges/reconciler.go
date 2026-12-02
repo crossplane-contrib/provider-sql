@@ -254,7 +254,12 @@ func (c *external) Observe(ctx context.Context, mg *v1alpha1.DefaultPrivileges) 
 	var defaultPrivileges []string
 
 	rows, err := c.db.Query(ctx, query)
-	if xsql.IsNoRows(err) {
+	// Dropping a database also drops its pg_default_acl, so 3D000 means gone.
+	// This holds only for a named database. The ProviderConfig default may
+	// have changed since the privileges were created.
+	// https://www.postgresql.org/docs/current/sql-alterdefaultprivileges.html
+	gone := postgresql.IsInvalidCatalog(err) && gp.Database != nil
+	if xsql.IsNoRows(err) || gone {
 		return managed.ExternalObservation{ResourceExists: false}, nil
 	}
 
