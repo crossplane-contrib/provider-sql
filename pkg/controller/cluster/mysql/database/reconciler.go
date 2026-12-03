@@ -68,6 +68,9 @@ func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
 			track: t.Track,
 			newDB: mysql.NewWithPasswordProvider,
 		}),
+		ExtraOpts: []managed.ReconcilerOption{
+			managed.WithProviderConfigUsageCleaner(t),
+		},
 	})
 }
 

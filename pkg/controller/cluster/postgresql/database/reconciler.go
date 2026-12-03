@@ -79,6 +79,9 @@ func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
 			track: t.Track,
 			newDB: postgresql.NewWithPasswordProvider,
 		}),
+		ExtraOpts: []managed.ReconcilerOption{
+			managed.WithProviderConfigUsageCleaner(t),
+		},
 	})
 }
 
