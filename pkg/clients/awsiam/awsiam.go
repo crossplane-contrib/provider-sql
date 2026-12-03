@@ -135,7 +135,7 @@ func tokenProvider(creds map[string][]byte, region string, awsCreds aws.Credenti
 	if region == "" {
 		return nil, errors.New(errNoRegion)
 	}
-	address := net.JoinHostPort(endpoint, port)
+	address := net.JoinHostPort(xsql.Host(endpoint), port)
 	return func(ctx context.Context) (string, error) {
 		if err := ctx.Err(); err != nil {
 			return "", err
