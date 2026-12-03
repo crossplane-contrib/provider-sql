@@ -86,17 +86,18 @@ make build
 make e2e   # or: make test-integration
 ```
 
-Options (pass as `make` variables, e.g. `make e2e DB=postgresql`):
+Options (pass as `make` variables, e.g. `make e2e ENGINE=postgresql`):
 
 | Variable | Default | Description |
 |---|---|---|
-| `DB` | `all` | Database suite to run: `all`, `mysql`, `postgresql` or `mssql`. |
+| `ENGINE` | `all` | Database engine suite to run: `all`, `mysql`, `postgresql` or `mssql`. |
 | `skipcleanup` | `false` | `true` keeps the kind cluster and the provider after the run. The next run reuses the cluster (skips cluster and Crossplane setup) and redeploys the provider. |
 | `QUICK_TEST` | unset | `true` stops after the provider is healthy, without running database tests. |
 | `POSTGRES_VERSION` | `18` | PostgreSQL server image version. |
-| `MSSQL_IMAGE` | `mcr.microsoft.com/mssql/server:2019-CU32-ubuntu-20.04` | MSSQL server image. |
+| `MARIADB_VERSION` | `12` | MariaDB server image tag. |
+| `MSSQL_VERSION` | `2022-CU24-ubuntu-22.04` | MSSQL server image tag (`mcr.microsoft.com/mssql/server`). |
 | `KIND_NODE_IMAGE_TAG` | see `Makefile` | kind node image tag (Kubernetes version). |
-| `K8S_CLUSTER` | `<BUILD_REGISTRY>-inttests` | kind cluster name. |
+| `KIND_CLUSTER_NAME` | `local-dev` | kind cluster name. |
 | `CROSSPLANE_HELM_CHANNEL` | `stable` | Crossplane Helm chart channel. |
 | `CROSSPLANE_HELM_CHART_VERSION` | latest in channel | Crossplane Helm chart version. |
 
@@ -104,7 +105,7 @@ A preserved cluster can hold leftover database resources from a failed run.
 If the next run fails on them, delete the cluster:
 
 ```console
-kind delete cluster --name <K8S_CLUSTER>
+kind delete cluster --name <KIND_CLUSTER_NAME>
 ```
 
 ## Developing locally
