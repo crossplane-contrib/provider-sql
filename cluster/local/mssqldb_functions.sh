@@ -3,9 +3,11 @@
 # shellcheck disable=SC2154
 
 MSSQL_VERSION="${MSSQL_VERSION:-2022-CU24-ubuntu-22.04}"
+# MSSQL_IMAGE overrides the full image reference; MSSQL_VERSION only sets the tag.
+MSSQL_IMAGE="${MSSQL_IMAGE:-mcr.microsoft.com/mssql/server:${MSSQL_VERSION}}"
 
 setup_mssql() {
-  echo_step "installing MSSQL Server (version ${MSSQL_VERSION})"
+  echo_step "installing MSSQL Server (image ${MSSQL_IMAGE})"
   local sa_pw
   sa_pw="$(openssl rand -base64 16)Aa1!"  # MSSQL requires complex password
 
@@ -16,7 +18,7 @@ setup_mssql() {
       --from-literal port="1433"
 
   # shellcheck disable=SC2016
-  MSSQL_VERSION="${MSSQL_VERSION}" envsubst '${MSSQL_VERSION}' < "${scriptdir}/mssql.server.yaml" | "${KUBECTL}" apply -f -
+  MSSQL_IMAGE="${MSSQL_IMAGE}" envsubst '${MSSQL_IMAGE}' < "${scriptdir}/mssql.server.yaml" | "${KUBECTL}" apply -f -
 
   echo_step "Waiting for MSSQL Server to be ready"
   "${KUBECTL}" rollout status statefulset/mssql --timeout=300s

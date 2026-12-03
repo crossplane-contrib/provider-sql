@@ -96,6 +96,7 @@ Options (pass as `make` variables, e.g. `make e2e ENGINE=postgresql`):
 | `POSTGRES_VERSION` | `18` | PostgreSQL server image version. |
 | `MARIADB_VERSION` | `12` | MariaDB server image tag. |
 | `MSSQL_VERSION` | `2022-CU24-ubuntu-22.04` | MSSQL server image tag (`mcr.microsoft.com/mssql/server`). |
+| `MSSQL_IMAGE` | `mcr.microsoft.com/mssql/server:${MSSQL_VERSION}` | Full MSSQL server image; overrides `MSSQL_VERSION`. |
 | `KIND_NODE_IMAGE_TAG` | see `Makefile` | kind node image tag (Kubernetes version). |
 | `KIND_CLUSTER_NAME` | `local-dev` | kind cluster name. |
 | `CROSSPLANE_HELM_CHANNEL` | `stable` | Crossplane Helm chart channel. |

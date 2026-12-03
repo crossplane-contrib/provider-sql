@@ -28,7 +28,7 @@ spec:
     spec:
       containers:
       - name: mssql
-        image: mcr.microsoft.com/mssql/server:${MSSQL_VERSION}
+        image: ${MSSQL_IMAGE}
         env:
         - name: SA_PASSWORD
           valueFrom:
