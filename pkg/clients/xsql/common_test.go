@@ -3,8 +3,64 @@ package xsql
 import (
 	"testing"
 
+	"github.com/crossplane/crossplane-runtime/v2/pkg/reconciler/managed"
+	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 	"github.com/google/go-cmp/cmp"
 )
+
+func TestWithoutEmptyValues(t *testing.T) {
+	cases := map[string]struct {
+		reason string
+		cd     managed.ConnectionDetails
+		want   managed.ConnectionDetails
+	}{
+		"EmptyPassword": {
+			reason: "An empty password is left out, the other keys are kept",
+			cd: managed.ConnectionDetails{
+				xpv2.CredentialsSecretUserKey:     []byte("app"),
+				xpv2.CredentialsSecretPasswordKey: []byte(""),
+				xpv2.CredentialsSecretEndpointKey: []byte("db.example.com"),
+				xpv2.CredentialsSecretPortKey:     []byte("3306"),
+			},
+			want: managed.ConnectionDetails{
+				xpv2.CredentialsSecretUserKey:     []byte("app"),
+				xpv2.CredentialsSecretEndpointKey: []byte("db.example.com"),
+				xpv2.CredentialsSecretPortKey:     []byte("3306"),
+			},
+		},
+		"NilValue": {
+			reason: "A nil value is left out too",
+			cd: managed.ConnectionDetails{
+				xpv2.CredentialsSecretEndpointKey: []byte("db.example.com"),
+				xpv2.CredentialsSecretPortKey:     nil,
+			},
+			want: managed.ConnectionDetails{
+				xpv2.CredentialsSecretEndpointKey: []byte("db.example.com"),
+			},
+		},
+		"AllEmpty": {
+			reason: "Only empty values give empty connection details",
+			cd: managed.ConnectionDetails{
+				xpv2.CredentialsSecretUserKey:     []byte(""),
+				xpv2.CredentialsSecretPasswordKey: []byte(""),
+			},
+			want: managed.ConnectionDetails{},
+		},
+		"Nil": {
+			reason: "Nil connection details give empty connection details",
+			want:   managed.ConnectionDetails{},
+		},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := WithoutEmptyValues(tc.cd)
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("\n%s\nWithoutEmptyValues(...): -want, +got:\n%s", tc.reason, diff)
+			}
+		})
+	}
+}
 
 func TestRemapCredentialKeys(t *testing.T) {
 	baseData := map[string][]byte{

@@ -303,6 +303,14 @@ func TestConnect(t *testing.T) {
 func TestObserve(t *testing.T) {
 	errBoom := errors.New("boom")
 
+	// Observe publishes the server's details from mockDB, and never the
+	// password. Without an external name the username is empty, so it is
+	// left out.
+	serverConnectionDetails := managed.ConnectionDetails{
+		xpv2.CredentialsSecretEndpointKey: []byte("localhost"),
+		xpv2.CredentialsSecretPortKey:     []byte("3306"),
+	}
+
 	type fields struct {
 		db   xsql.DB
 		kube client.Client
@@ -353,20 +361,31 @@ func TestObserve(t *testing.T) {
 			},
 		},
 		"Success": {
-			reason: "We should return no error if we can successfully select our user",
+			reason: "We should return no error if we can successfully select our user, and publish its username and the server's endpoint and port",
 			fields: fields{
 				db: mockDB{
 					MockScan: func(ctx context.Context, q xsql.Query, dest ...interface{}) error { return nil },
 				},
 			},
 			args: args{
-				mg: &v1alpha1.User{},
+				mg: &v1alpha1.User{
+					ObjectMeta: v1.ObjectMeta{
+						Annotations: map[string]string{
+							meta.AnnotationKeyExternalName: "example",
+						},
+					},
+				},
 			},
 			want: want{
 				o: managed.ExternalObservation{
 					ResourceExists:          true,
 					ResourceUpToDate:        true,
 					ResourceLateInitialized: false,
+					ConnectionDetails: managed.ConnectionDetails{
+						xpv2.CredentialsSecretUserKey:     []byte("example"),
+						xpv2.CredentialsSecretEndpointKey: []byte("localhost"),
+						xpv2.CredentialsSecretPortKey:     []byte("3306"),
+					},
 				},
 				err: nil,
 			},
@@ -409,8 +428,9 @@ func TestObserve(t *testing.T) {
 			},
 			want: want{
 				o: managed.ExternalObservation{
-					ResourceExists:   true,
-					ResourceUpToDate: false,
+					ResourceExists:    true,
+					ResourceUpToDate:  false,
+					ConnectionDetails: serverConnectionDetails,
 				},
 				err: nil,
 			},

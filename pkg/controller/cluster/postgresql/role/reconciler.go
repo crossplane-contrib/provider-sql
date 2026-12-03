@@ -267,10 +267,19 @@ func (c *external) Observe(ctx context.Context, mg *v1alpha1.Role) (managed.Exte
 	// PrivilegesAsClauses is used as role status output
 	mg.Status.AtProvider.PrivilegesAsClauses = privilegesToClauses(observed.Privileges)
 
+	// Publish the username, the endpoint and the port on every observation,
+	// so the connection secret follows the server when the ProviderConfig's
+	// credentials change.
 	return managed.ExternalObservation{
 		ResourceExists:          true,
 		ResourceLateInitialized: lateInit(observed, &mg.Spec.ForProvider),
 		ResourceUpToDate:        !pwdChanged && upToDate(observed, &mg.Spec.ForProvider),
+		// Observe doesn't know the password, so it passes an empty one and
+		// WithoutEmptyValues leaves it out. The details are merged into the
+		// connection secret, so an omitted key keeps its value if the secret
+		// has one, such as the password published by Create or a password
+		// change.
+		ConnectionDetails: xsql.WithoutEmptyValues(c.db.GetConnectionDetails(meta.GetExternalName(mg), "")),
 	}, nil
 }
 

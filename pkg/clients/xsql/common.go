@@ -68,6 +68,20 @@ func IsNoRows(err error) bool {
 	return errors.Is(err, sql.ErrNoRows)
 }
 
+// WithoutEmptyValues returns a copy of cd without the keys whose value is
+// empty. The connection publisher merges the published keys into the
+// connection secret, so a key that is left out keeps its published value,
+// while a key with an empty value would blank it.
+func WithoutEmptyValues(cd managed.ConnectionDetails) managed.ConnectionDetails {
+	out := make(managed.ConnectionDetails, len(cd))
+	for k, v := range cd {
+		if len(v) > 0 {
+			out[k] = v
+		}
+	}
+	return out
+}
+
 // RemapCredentialKeys returns a copy of data where standard Crossplane
 // connection secret keys ("endpoint", "port", "username", "password")
 // are populated from the custom key names defined in mapping.
