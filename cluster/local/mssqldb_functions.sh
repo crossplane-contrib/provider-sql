@@ -2,7 +2,9 @@
 # Sourced by integration_tests.sh, which defines KUBECTL, scriptdir, EXAMPLES, APIGROUP_SUFFIX and the echo_* helpers.
 # shellcheck disable=SC2154
 
-MSSQL_IMAGE="${MSSQL_IMAGE:-mcr.microsoft.com/mssql/server:2019-CU32-ubuntu-20.04}"
+MSSQL_VERSION="${MSSQL_VERSION:-2022-CU24-ubuntu-22.04}"
+# MSSQL_IMAGE overrides the full image reference; MSSQL_VERSION only sets the tag.
+MSSQL_IMAGE="${MSSQL_IMAGE:-mcr.microsoft.com/mssql/server:${MSSQL_VERSION}}"
 
 setup_mssql() {
   echo_step "installing MSSQL Server (image ${MSSQL_IMAGE})"
@@ -15,8 +17,8 @@ setup_mssql() {
       --from-literal endpoint="mssql.default.svc.cluster.local" \
       --from-literal port="1433"
 
-  sed "s|image: mcr.microsoft.com/mssql/server:.*|image: ${MSSQL_IMAGE}|" \
-      "${scriptdir}/mssql.server.yaml" | "${KUBECTL}" apply -f -
+  # shellcheck disable=SC2016
+  MSSQL_IMAGE="${MSSQL_IMAGE}" envsubst '${MSSQL_IMAGE}' < "${scriptdir}/mssql.server.yaml" | "${KUBECTL}" apply -f -
 
   echo_step "Waiting for MSSQL Server to be ready"
   "${KUBECTL}" rollout status statefulset/mssql --timeout=300s
