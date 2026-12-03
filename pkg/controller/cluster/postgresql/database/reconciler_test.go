@@ -353,6 +353,27 @@ func TestObserve(t *testing.T) {
 		},
 	}
 
+	// One field each, set to a value Observe does not read back.
+	for name, tc := range map[string]struct {
+		p        v1alpha1.DatabaseParameters
+		upToDate bool
+	}{
+		"IgnoreEncoding":         {v1alpha1.DatabaseParameters{Encoding: ptr("utf8")}, true},
+		"IgnoreLCCollate":        {v1alpha1.DatabaseParameters{LCCollate: ptr("C")}, true},
+		"IgnoreLCCType":          {v1alpha1.DatabaseParameters{LCCType: ptr("C")}, true},
+		"IgnoreTablespace":       {v1alpha1.DatabaseParameters{Tablespace: ptr("DEFAULT")}, true},
+		"IgnoreOwnerRef":         {v1alpha1.DatabaseParameters{OwnerRef: &xpv2.Reference{}}, true},
+		"IgnoreOwnerSelector":    {v1alpha1.DatabaseParameters{OwnerSelector: &xpv2.Selector{}}, true},
+		"CompareOwner":           {v1alpha1.DatabaseParameters{Owner: ptr("app")}, false},
+		"CompareConnectionLimit": {v1alpha1.DatabaseParameters{ConnectionLimit: ptr(5)}, false},
+	} {
+		c := cases["Success"]
+		c.reason = "upToDate should ignore fields Update cannot change, and compare the rest"
+		c.args.mg = &v1alpha1.Database{Spec: v1alpha1.DatabaseSpec{ForProvider: tc.p}}
+		c.want.o.ResourceUpToDate = tc.upToDate
+		cases[name] = c
+	}
+
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			e := external{db: tc.fields.db}
