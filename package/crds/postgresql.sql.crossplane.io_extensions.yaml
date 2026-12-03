@@ -34,6 +34,12 @@ spec:
     - jsonPath: .spec.forProvider.version
       name: VERSION
       type: string
+    - jsonPath: .status.atProvider.installedVersion
+      name: INSTALLED
+      type: string
+    - jsonPath: .status.atProvider.defaultVersion
+      name: DEFAULT
+      type: string
     - jsonPath: .metadata.creationTimestamp
       name: AGE
       type: date
@@ -261,6 +267,21 @@ spec:
           status:
             description: A ExtensionStatus represents the observed state of a Extension.
             properties:
+              atProvider:
+                description: ExtensionObservation are the observed fields of an Extension.
+                properties:
+                  defaultVersion:
+                    description: |-
+                      DefaultVersion is the version the engine installs by default
+                      (pg_available_extensions.default_version). An update is
+                      available when it differs from InstalledVersion.
+                    type: string
+                  installedVersion:
+                    description: |-
+                      InstalledVersion is the version installed in the database
+                      (pg_extension.extversion).
+                    type: string
+                type: object
               conditions:
                 description: Conditions of the resource.
                 items:
