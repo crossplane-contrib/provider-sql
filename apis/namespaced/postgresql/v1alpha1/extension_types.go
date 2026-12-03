@@ -58,9 +58,24 @@ type ExtensionSpec struct {
 	ForProvider              ExtensionParameters `json:"forProvider"`
 }
 
+// ExtensionObservation are the observed fields of an Extension.
+type ExtensionObservation struct {
+	// InstalledVersion is the version installed in the database
+	// (pg_extension.extversion).
+	// +optional
+	InstalledVersion string `json:"installedVersion,omitempty"`
+
+	// DefaultVersion is the version the engine installs by default
+	// (pg_available_extensions.default_version). An update is
+	// available when it differs from InstalledVersion.
+	// +optional
+	DefaultVersion string `json:"defaultVersion,omitempty"`
+}
+
 // A ExtensionStatus represents the observed state of a Extension.
 type ExtensionStatus struct {
 	xpv2.ManagedResourceStatus `json:",inline"`
+	AtProvider                 ExtensionObservation `json:"atProvider,omitempty"`
 }
 
 // +kubebuilder:object:root=true
@@ -72,6 +87,8 @@ type ExtensionStatus struct {
 // +kubebuilder:printcolumn:name="DATABASE",type="string",JSONPath=".spec.forProvider.database"
 // +kubebuilder:printcolumn:name="EXTENSION",type="string",JSONPath=".spec.forProvider.extension"
 // +kubebuilder:printcolumn:name="VERSION",type="string",JSONPath=".spec.forProvider.version"
+// +kubebuilder:printcolumn:name="INSTALLED",type="string",JSONPath=".status.atProvider.installedVersion"
+// +kubebuilder:printcolumn:name="DEFAULT",type="string",JSONPath=".status.atProvider.defaultVersion"
 // +kubebuilder:printcolumn:name="AGE",type="date",JSONPath=".metadata.creationTimestamp"
 // +kubebuilder:resource:scope=Namespaced,categories={crossplane,managed,sql}
 type Extension struct {

@@ -109,27 +109,39 @@ func (c *external) Observe(ctx context.Context, mg *namespacedv1alpha1.Extension
 		Version: new(string),
 	}
 
-	query := "SELECT " +
-		"extversion " +
-		"FROM pg_extension " +
-		"WHERE extname = $1"
+	// The default version is read in the same query so status shows
+	// whether an update is available, e.g. installed 1.7, default 1.8.
+	// It is NULL when the control file is gone.
+	var defaultVersion string
+
+	query := "SELECT e.extversion, COALESCE(a.default_version, '') " +
+		"FROM pg_extension e " +
+		"LEFT JOIN pg_available_extensions a ON a.name = e.extname " +
+		"WHERE e.extname = $1"
 
 	err := c.db.Scan(ctx, xsql.Query{
 		String:     query,
 		Parameters: []interface{}{mg.Spec.ForProvider.Extension},
 	},
 		observed.Version,
+		&defaultVersion,
 	)
 
 	// If the database we try to connect on does not exist then
 	// there cannot be an extension on that database either.
 	if xsql.IsNoRows(err) || postgresql.IsInvalidCatalog(err) {
+		// Nothing installed: stop reporting the last version seen.
+		mg.Status.AtProvider = namespacedv1alpha1.ExtensionObservation{}
 		return managed.ExternalObservation{ResourceExists: false}, nil
 	}
 	if err != nil {
 		return managed.ExternalObservation{}, errors.Wrap(err, errSelectExtension)
 	}
 
+	mg.Status.AtProvider = namespacedv1alpha1.ExtensionObservation{
+		InstalledVersion: *observed.Version,
+		DefaultVersion:   defaultVersion,
+	}
 	mg.SetConditions(xpv2.Available())
 
 	return managed.ExternalObservation{
