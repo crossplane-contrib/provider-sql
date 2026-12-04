@@ -194,6 +194,50 @@ func TestConnect(t *testing.T) {
 	}
 }
 
+// Observe trusts 3D000 only when the session is on the grant's own database,
+// so Connect must record the database it connected to.
+func TestConnectSession(t *testing.T) {
+	cases := map[string]struct {
+		gp   v1alpha1.GrantParameters
+		want string
+	}{
+		"Membership": {gp: v1alpha1.GrantParameters{Role: ptr.To("r"), MemberOf: ptr.To("g")}, want: "default-db"},
+		"Database":   {gp: v1alpha1.GrantParameters{Role: ptr.To("r"), Database: ptr.To("app"), Privileges: v1alpha1.GrantPrivileges{privAll}}, want: "default-db"},
+		"InDatabase": {gp: v1alpha1.GrantParameters{Role: ptr.To("r"), Database: ptr.To("app"), Schema: ptr.To("s"), Privileges: v1alpha1.GrantPrivileges{privAll}}, want: "app"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			var dialed string
+			e := &connector{
+				kube: &test.MockClient{MockGet: test.NewMockGetFn(nil, func(obj client.Object) error {
+					if o, ok := obj.(*v1alpha1.ProviderConfig); ok {
+						o.Spec.DefaultDatabase = "default-db"
+						o.Spec.Credentials.ConnectionSecretRef = &xpv2.SecretReference{}
+					}
+					return nil
+				})},
+				log:   logging.NewNopLogger(),
+				track: func(context.Context, resource.LegacyManaged) error { return nil },
+				newDB: func(_ map[string][]byte, database string, _ string, _ xsql.PasswordProvider) xsql.DB {
+					dialed = database
+					return mockDB{}
+				},
+			}
+			mg := &v1alpha1.Grant{Spec: v1alpha1.GrantSpec{
+				ClusterManagedResourceSpec: xpv2.ClusterManagedResourceSpec{ProviderConfigReference: &xpv2.Reference{}},
+				ForProvider:                tc.gp,
+			}}
+			got, err := e.Connect(context.Background(), mg)
+			if err != nil {
+				t.Fatalf("Connect: %v", err)
+			}
+			if s := got.(*external).database; s != tc.want || s != dialed {
+				t.Errorf("session %q, dialed %q, want %q", s, dialed, tc.want)
+			}
+		})
+	}
+}
+
 var deletedNow = metav1.NewTime(time.Now())
 
 // wildcardCounts mocks the two-column result the wildcard Observe query
@@ -229,6 +273,7 @@ func TestObserve(t *testing.T) {
 	type fields struct {
 		db            xsql.DB
 		serverVersion int
+		database      string
 	}
 
 	type args struct {
@@ -304,6 +349,7 @@ func TestObserve(t *testing.T) {
 		"SuccessDatabaseDoesNotExist": {
 			reason: "We should return ResourceExists: false when the grant's database does not exist, so the grant can be deleted",
 			fields: fields{
+				database: "test-example",
 				db: mockDB{
 					MockScan: func(ctx context.Context, q xsql.Query, dest ...interface{}) error {
 						return &pq.Error{Code: "3D000", Message: `database "test-example" does not exist`}
@@ -329,6 +375,7 @@ func TestObserve(t *testing.T) {
 		"SuccessWildcardDatabaseDoesNotExist": {
 			reason: "We should return ResourceExists: false when a wildcard grant's database does not exist",
 			fields: fields{
+				database: "test-example",
 				db: mockDB{
 					MockScan: func(ctx context.Context, q xsql.Query, dest ...interface{}) error {
 						return &pq.Error{Code: "3D000", Message: `database "test-example" does not exist`}
@@ -350,6 +397,79 @@ func TestObserve(t *testing.T) {
 			},
 			want: want{
 				o: managed.ExternalObservation{ResourceExists: false},
+			},
+		},
+		"ErrMembershipDefaultDatabaseDoesNotExist": {
+			reason: "A membership grant is observed from the default database; that database missing does not mean the membership is gone",
+			fields: fields{
+				db: mockDB{
+					MockScan: func(ctx context.Context, q xsql.Query, dest ...interface{}) error {
+						return &pq.Error{Code: "3D000", Message: `database "postgres" does not exist`}
+					},
+				},
+			},
+			args: args{
+				mg: &v1alpha1.Grant{
+					Spec: v1alpha1.GrantSpec{
+						ForProvider: v1alpha1.GrantParameters{
+							Role:     ptr.To("test-example"),
+							MemberOf: ptr.To("parent"),
+						},
+					},
+				},
+			},
+			want: want{
+				err: errors.Wrap(&pq.Error{Code: "3D000", Message: `database "postgres" does not exist`}, errSelectGrant),
+			},
+		},
+		"SuccessDatabaseGrantOnMissingDefaultDatabase": {
+			reason: "A database grant on the default database itself went with it: 3D000 from that session means the grant is gone",
+			fields: fields{
+				database: "app",
+				db: mockDB{
+					MockScan: func(ctx context.Context, q xsql.Query, dest ...interface{}) error {
+						return &pq.Error{Code: "3D000", Message: `database "app" does not exist`}
+					},
+				},
+			},
+			args: args{
+				mg: &v1alpha1.Grant{
+					Spec: v1alpha1.GrantSpec{
+						ForProvider: v1alpha1.GrantParameters{
+							Database:   ptr.To("app"),
+							Role:       ptr.To("test-example"),
+							Privileges: v1alpha1.GrantPrivileges{privAll},
+						},
+					},
+				},
+			},
+			want: want{
+				o: managed.ExternalObservation{ResourceExists: false},
+			},
+		},
+		"ErrDatabaseGrantOtherDefaultDatabaseDoesNotExist": {
+			reason: "A database grant on app, observed from a missing default database postgres, may still exist",
+			fields: fields{
+				database: "postgres",
+				db: mockDB{
+					MockScan: func(ctx context.Context, q xsql.Query, dest ...interface{}) error {
+						return &pq.Error{Code: "3D000", Message: `database "postgres" does not exist`}
+					},
+				},
+			},
+			args: args{
+				mg: &v1alpha1.Grant{
+					Spec: v1alpha1.GrantSpec{
+						ForProvider: v1alpha1.GrantParameters{
+							Database:   ptr.To("app"),
+							Role:       ptr.To("test-example"),
+							Privileges: v1alpha1.GrantPrivileges{privAll},
+						},
+					},
+				},
+			},
+			want: want{
+				err: errors.Wrap(&pq.Error{Code: "3D000", Message: `database "postgres" does not exist`}, errSelectGrant),
 			},
 		},
 		"AllMapsToExpandedPrivileges": {
@@ -898,7 +1018,7 @@ func TestObserve(t *testing.T) {
 			if db == nil {
 				db = mockDB{}
 			}
-			e := external{db: db, serverVersion: tc.fields.serverVersion}
+			e := external{db: db, serverVersion: tc.fields.serverVersion, database: tc.fields.database}
 			got, err := e.Observe(tc.args.ctx, tc.args.mg)
 			if diff := cmp.Diff(tc.want.err, err, test.EquateErrors()); diff != "" {
 				t.Errorf("\n%s\ne.Observe(...): -want error, +got error:\n%s\n", tc.reason, diff)
