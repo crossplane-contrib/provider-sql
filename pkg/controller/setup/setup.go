@@ -22,6 +22,7 @@ import (
 	xpcontroller "github.com/crossplane/crossplane-runtime/v2/pkg/controller"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/event"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/feature"
+	"github.com/crossplane/crossplane-runtime/v2/pkg/ratelimiter"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/reconciler/managed"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/resource"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/statemetrics"
@@ -29,12 +30,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/controller"
 
 	"github.com/crossplane-contrib/provider-sql/pkg/controller/secretwatch"
 )
-
-const maxConcurrency = 5
 
 // ControllerConfig holds the resource-specific parameters needed to set up a managed resource controller.
 type ControllerConfig struct {
@@ -85,12 +83,12 @@ func Setup(mgr ctrl.Manager, o xpcontroller.Options, cfg ControllerConfig) error
 		return fmt.Errorf("cannot setup %s controller: %w", cfg.GVK.Kind, err)
 	}
 
+	// ForControllerRuntime caps the per-item backoff at 60s;
+	// without a RateLimiter, controller-runtime defaults to client-go's 1000s cap.
 	b := ctrl.NewControllerManagedBy(mgr).
 		Named(name).
 		For(cfg.Resource).
-		WithOptions(controller.Options{
-			MaxConcurrentReconciles: maxConcurrency,
-		})
+		WithOptions(o.ForControllerRuntime())
 	if cfg.SecretRef != nil {
 		// Registered in the gate callback since the CRD may only appear after start;
 		// client-go indexes the items an informer already holds when an indexer is added late.
@@ -102,7 +100,7 @@ func Setup(mgr ctrl.Manager, o xpcontroller.Options, cfg ControllerConfig) error
 		// no full Secret informer is started, so Secret data never lands in memory.
 		b = b.WatchesMetadata(&corev1.Secret{}, h)
 	}
-	if err := b.Complete(r); err != nil {
+	if err := b.Complete(ratelimiter.NewReconciler(name, r, o.GlobalRateLimiter)); err != nil {
 		return fmt.Errorf("cannot setup %s controller: %w", cfg.GVK.Kind, err)
 	}
 	return nil
