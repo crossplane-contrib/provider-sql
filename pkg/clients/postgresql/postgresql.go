@@ -151,11 +151,16 @@ func EnsureTLS(mode string) string {
 
 // DSN returns the DSN URL
 func DSN(username, password, endpoint, port, database, sslmode string) string {
+	// Accept "[fd00::1]" and "[fe80::1%25eth0]" as v0.16.2 did; JoinHostPort
+	// and url.URL add the brackets and the escape.
+	// https://pkg.go.dev/net#JoinHostPort, https://www.rfc-editor.org/rfc/rfc6874#section-2
+	host := strings.TrimSuffix(strings.TrimPrefix(endpoint, "["), "]")
+	host = strings.ReplaceAll(host, "%25", "%")
 	// Keep database names and credentials separate from connection options.
 	connection := url.URL{
 		Scheme:   "postgres",
 		User:     url.UserPassword(username, password),
-		Host:     net.JoinHostPort(endpoint, port),
+		Host:     net.JoinHostPort(host, port),
 		Path:     "/" + database,
 		RawQuery: url.Values{"sslmode": {sslmode}}.Encode(),
 	}
