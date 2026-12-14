@@ -329,3 +329,38 @@ func TestRedactKeepsWrapperText(t *testing.T) {
 		t.Errorf("unwrapped *url.Error URL = %q, want %q", uerr.URL, c.redacted)
 	}
 }
+
+func TestDSNEndpointForms(t *testing.T) {
+	// v0.16.2 wrote the endpoint verbatim, so IPv6 needed brackets.
+	// Both forms must reach pq as the bare address.
+	cases := map[string]struct {
+		endpoint, port, host string
+		pqPort               uint16
+	}{
+		"Hostname":            {"db.example.com", "5432", "db.example.com", 5432},
+		"IPv4":                {"10.0.0.1", "5433", "10.0.0.1", 5433},
+		"BareIPv6":            {"fd00::1", "5433", "fd00::1", 5433},
+		"BracketedIPv6":       {"[fd00::1]", "5433", "fd00::1", 5433},
+		"BracketedIPv6NoPort": {"[fd00::1]", "", "fd00::1", 5432},
+		"HostnameNoPort":      {"db.example.com", "", "db.example.com", 5432},
+		"BareIPv6Zone":        {"fe80::1%eth0", "5432", "fe80::1%eth0", 5432},
+		"BracketedIPv6Zone":   {"[fe80::1%25eth0]", "5432", "fe80::1%eth0", 5432},
+	}
+	// The NoPort cases pin pq's 5432 default, not an inherited $PGPORT.
+	t.Setenv("PGPORT", "")
+	if err := os.Unsetenv("PGPORT"); err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			dsn := DSN("u", "p", tc.endpoint, tc.port, "postgres", "disable")
+			cfg, err := pq.NewConfig(dsn)
+			if err != nil {
+				t.Fatalf("pq.NewConfig(%q): %v", dsn, err)
+			}
+			if cfg.Host != tc.host || cfg.Port != tc.pqPort {
+				t.Errorf("DSN(%q, %q) = %q: host %q port %d, want %q %d", tc.endpoint, tc.port, dsn, cfg.Host, cfg.Port, tc.host, tc.pqPort)
+			}
+		})
+	}
+}

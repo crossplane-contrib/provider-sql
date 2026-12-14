@@ -340,3 +340,23 @@ func TestTokenProviderRefreshesAWSCredentials(t *testing.T) {
 		t.Fatalf("provider failed to recover: %v", err)
 	}
 }
+
+func TestTokenProviderBracketedIPv6(t *testing.T) {
+	// The Secret may hold "[fd00::1]" as v0.16.2 required; sign "[fd00::1]:5432".
+	creds := map[string][]byte{xpv2.CredentialsSecretEndpointKey: []byte("[fd00::1]"), xpv2.CredentialsSecretPortKey: []byte("5432"), xpv2.CredentialsSecretUserKey: []byte("admin")}
+	var got string
+	build := func(_ context.Context, host, _, _ string, _ aws.CredentialsProvider, _ ...func(*auth.BuildAuthTokenOptions)) (string, error) {
+		got = host
+		return "token", nil
+	}
+	provider, err := tokenProvider(creds, "eu-west-1", nil, build)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got != "[fd00::1]:5432" {
+		t.Errorf("signed host %q, want %q", got, "[fd00::1]:5432")
+	}
+}

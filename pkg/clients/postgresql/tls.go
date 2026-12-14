@@ -20,6 +20,8 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 )
 
 // TLSConfig builds server verification using only the selected CA bundle.
@@ -33,7 +35,7 @@ func TLSConfig(mode, endpoint string, ca []byte) (*tls.Config, error) {
 	if !roots.AppendCertsFromPEM(ca) {
 		return nil, fmt.Errorf("tlsConfig.caCert does not contain a valid PEM certificate")
 	}
-	cfg := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: endpoint, RootCAs: roots}
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: xsql.Host(endpoint), RootCAs: roots}
 	if mode == "verify-ca" {
 		cfg.InsecureSkipVerify = true //nolint:gosec // The callback verifies the chain; this mode deliberately omits hostname verification.
 		cfg.VerifyConnection = func(state tls.ConnectionState) error {

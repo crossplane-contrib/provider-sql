@@ -155,7 +155,7 @@ func DSN(username, password, endpoint, port, database, sslmode string) string {
 	connection := url.URL{
 		Scheme:   "postgres",
 		User:     url.UserPassword(username, password),
-		Host:     net.JoinHostPort(endpoint, port),
+		Host:     net.JoinHostPort(xsql.Host(endpoint), port),
 		Path:     "/" + database,
 		RawQuery: url.Values{"sslmode": {sslmode}}.Encode(),
 	}
