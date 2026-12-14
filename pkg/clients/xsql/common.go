@@ -3,6 +3,9 @@ package xsql
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strconv"
+	"strings"
 
 	"database/sql"
 
@@ -25,9 +28,58 @@ type DB interface {
 	GetServerVersion(ctx context.Context) (int, error)
 }
 
+// ParseVersion parses a database version string into an integer
+// encoded as major*10000 + minor*100 + patch.
+// Suffixes after '-' are stripped (e.g. "8.0.35-ubuntu" → 80035).
+// Patch values above 99 are ignored (e.g. MSSQL build numbers).
+func ParseVersion(version string) (int, error) {
+	if idx := strings.IndexByte(version, '-'); idx >= 0 {
+		version = version[:idx]
+	}
+
+	parts := strings.SplitN(version, ".", 3)
+	if len(parts) < 2 {
+		return 0, fmt.Errorf("unexpected version format: %s", version)
+	}
+
+	major, err := strconv.Atoi(parts[0])
+	if err != nil {
+		return 0, fmt.Errorf("parsing major version %q: %w", parts[0], err)
+	}
+
+	minor, err := strconv.Atoi(parts[1])
+	if err != nil {
+		return 0, fmt.Errorf("parsing minor version %q: %w", parts[1], err)
+	}
+
+	var patch int
+	if len(parts) == 3 {
+		p, err := strconv.Atoi(parts[2])
+		if err == nil && p <= 99 {
+			patch = p
+		}
+	}
+
+	return major*10000 + minor*100 + patch, nil
+}
+
 // IsNoRows returns true if the supplied error indicates no rows were returned.
 func IsNoRows(err error) bool {
 	return errors.Is(err, sql.ErrNoRows)
+}
+
+// WithoutEmptyValues returns a copy of cd without the keys whose value is
+// empty. The connection publisher merges the published keys into the
+// connection secret, so a key that is left out keeps its published value,
+// while a key with an empty value would blank it.
+func WithoutEmptyValues(cd managed.ConnectionDetails) managed.ConnectionDetails {
+	out := make(managed.ConnectionDetails, len(cd))
+	for k, v := range cd {
+		if len(v) > 0 {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // RemapCredentialKeys returns a copy of data where standard Crossplane

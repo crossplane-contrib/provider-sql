@@ -69,6 +69,9 @@ func (m mockDB) GetConnectionDetails(username, password string) managed.Connecti
 	}
 }
 func (m mockDB) GetServerVersion(ctx context.Context) (int, error) {
+	if m.MockGetServerVersion == nil {
+		return 0, nil
+	}
 	return m.MockGetServerVersion(ctx)
 }
 
@@ -239,6 +242,14 @@ func TestConnect(t *testing.T) {
 func TestObserve(t *testing.T) {
 	errBoom := errors.New("boom")
 
+	// Observe publishes the server's details from mockDB, and never the
+	// password. Without an external name the username is empty, so it is
+	// left out.
+	serverConnectionDetails := managed.ConnectionDetails{
+		xpv2.CredentialsSecretEndpointKey: []byte("localhost"),
+		xpv2.CredentialsSecretPortKey:     []byte("3306"),
+	}
+
 	type fields struct {
 		db   xsql.DB
 		kube client.Client
@@ -293,7 +304,7 @@ func TestObserve(t *testing.T) {
 			},
 		},
 		"Success": {
-			reason: "We should return no error if we can successfully select our user",
+			reason: "We should return no error if we can successfully select our user, and publish its username and the server's endpoint and port",
 			fields: fields{
 				db: mockDB{
 					MockScan: func(ctx context.Context, q xsql.Query, dest ...interface{}) error { return nil },
@@ -301,6 +312,11 @@ func TestObserve(t *testing.T) {
 			},
 			args: args{
 				mg: &v1alpha1.User{
+					ObjectMeta: metav1.ObjectMeta{
+						Annotations: map[string]string{
+							meta.AnnotationKeyExternalName: "example@127.0.0.1",
+						},
+					},
 					Spec: v1alpha1.UserSpec{
 						ForProvider: v1alpha1.UserParameters{},
 					},
@@ -310,6 +326,11 @@ func TestObserve(t *testing.T) {
 				o: managed.ExternalObservation{
 					ResourceExists:   true,
 					ResourceUpToDate: true,
+					ConnectionDetails: managed.ConnectionDetails{
+						xpv2.CredentialsSecretUserKey:     []byte("example"),
+						xpv2.CredentialsSecretEndpointKey: []byte("localhost"),
+						xpv2.CredentialsSecretPortKey:     []byte("3306"),
+					},
 				},
 				err: nil,
 			},
@@ -352,8 +373,9 @@ func TestObserve(t *testing.T) {
 			},
 			want: want{
 				o: managed.ExternalObservation{
-					ResourceExists:   true,
-					ResourceUpToDate: false,
+					ResourceExists:    true,
+					ResourceUpToDate:  false,
+					ConnectionDetails: serverConnectionDetails,
 				},
 				err: nil,
 			},
@@ -383,8 +405,9 @@ func TestObserve(t *testing.T) {
 			},
 			want: want{
 				o: managed.ExternalObservation{
-					ResourceExists:   true,
-					ResourceUpToDate: true,
+					ResourceExists:    true,
+					ResourceUpToDate:  true,
+					ConnectionDetails: serverConnectionDetails,
 				},
 				err: nil,
 			},

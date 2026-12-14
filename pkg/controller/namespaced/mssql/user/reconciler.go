@@ -145,9 +145,18 @@ func (c *external) Observe(ctx context.Context, mg *namespacedv1alpha1.User) (ma
 		return managed.ExternalObservation{}, err
 	}
 
+	// Publish the username, the endpoint and the port on every observation,
+	// so the connection secret follows the server when the ProviderConfig's
+	// credentials change.
 	return managed.ExternalObservation{
 		ResourceExists:   true,
 		ResourceUpToDate: !pwdChanged,
+		// Observe doesn't know the password, so it passes an empty one and
+		// WithoutEmptyValues leaves it out. The details are merged into the
+		// connection secret, so an omitted key keeps its value if the secret
+		// has one, such as the password published by Create or a password
+		// change.
+		ConnectionDetails: xsql.WithoutEmptyValues(c.userDB.GetConnectionDetails(meta.GetExternalName(mg), "")),
 	}, nil
 }
 
