@@ -30,14 +30,14 @@ import (
 
 // SetupGated adds a controller that reconciles ProviderConfigs by accounting for
 // their current usage, once their CRDs are available.
-func SetupGated(mgr ctrl.Manager, o controller.Options) error {
-	return setup.SetupGated(mgr, o, Setup,
+func SetupGated(mgr ctrl.Manager, o controller.Options, po setup.ProviderOptions) error {
+	return setup.SetupGated(mgr, o, po, Setup,
 		v1alpha1.ClusterProviderConfigGroupVersionKind, v1alpha1.ProviderConfigGroupVersionKind, v1alpha1.ProviderConfigUsageGroupVersionKind)
 }
 
 // Setup adds a controller that reconciles ProviderConfigs by accounting for
 // their current usage.
-func Setup(mgr ctrl.Manager, o controller.Options) error {
+func Setup(mgr ctrl.Manager, o controller.Options, _ setup.ProviderOptions) error {
 	name := providerconfig.ControllerName(v1alpha1.ProviderConfigGroupKind)
 
 	of := resource.ProviderConfigKinds{

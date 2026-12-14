@@ -22,6 +22,7 @@ import (
 
 	legacy "github.com/crossplane-contrib/provider-sql/apis/cluster/postgresql/v1alpha1"
 	modern "github.com/crossplane-contrib/provider-sql/apis/namespaced/postgresql/v1alpha1"
+	"github.com/crossplane-contrib/provider-sql/pkg/controller/setup"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/controller"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -33,7 +34,7 @@ import (
 // Setup removes registrations for deleted configurations or removed selectors.
 // A failed API list never removes entries. This runs with the controllers on
 // the elected leader, whose lib/pq TLS registry is process-local.
-func Setup(mgr ctrl.Manager, _ controller.Options) error {
+func Setup(mgr ctrl.Manager, _ controller.Options, _ setup.ProviderOptions) error {
 	return mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
 		ticker := time.NewTicker(5 * time.Minute)
 		defer ticker.Stop()

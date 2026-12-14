@@ -18,6 +18,8 @@ package setup
 
 import (
 	"fmt"
+	"math/rand"
+	"time"
 
 	xpcontroller "github.com/crossplane/crossplane-runtime/v2/pkg/controller"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/event"
@@ -48,13 +50,19 @@ type ControllerConfig struct {
 	SecretRef secretwatch.SecretRefFn
 }
 
+// ProviderOptions holds the provider-specific configuration options for the managed resource controllers.
+type ProviderOptions struct {
+	// PollJitterPercentage is the percentage of the poll interval randomly added to or subtracted from it.
+	PollJitterPercentage uint
+}
+
 // SetupGated registers setupFn to run once the CRDs for gvks are available (safe start).
 // The gate runs setupFn in its own goroutine, so errors can only be logged.
 // They go to o.Logger because the controller-runtime logger is discarded unless --debug is set.
-func SetupGated(mgr ctrl.Manager, o xpcontroller.Options,
-	setupFn func(ctrl.Manager, xpcontroller.Options) error, gvks ...schema.GroupVersionKind) error {
+func SetupGated(mgr ctrl.Manager, o xpcontroller.Options, po ProviderOptions,
+	setupFn func(ctrl.Manager, xpcontroller.Options, ProviderOptions) error, gvks ...schema.GroupVersionKind) error {
 	o.Gate.Register(func() {
-		if err := setupFn(mgr, o); err != nil {
+		if err := setupFn(mgr, o, po); err != nil {
 			o.Logger.Info("unable to setup reconciler", "gvks", fmt.Sprint(gvks), "error", err)
 		}
 	}, gvks...)
@@ -62,13 +70,18 @@ func SetupGated(mgr ctrl.Manager, o xpcontroller.Options,
 }
 
 // Setup creates the managed resource controller for cfg and adds it to mgr.
-func Setup(mgr ctrl.Manager, o xpcontroller.Options, cfg ControllerConfig) error {
+func Setup(mgr ctrl.Manager, o xpcontroller.Options, po ProviderOptions, cfg ControllerConfig) error {
 	name := managed.ControllerName(cfg.GVK.GroupKind().String())
 
 	opts := []managed.ReconcilerOption{
 		cfg.Connector,
 		managed.WithLogger(o.Logger.WithValues("controller", name)),
 		managed.WithPollInterval(o.PollInterval),
+		managed.WithPollIntervalHook(func(_ resource.Managed, pollInterval time.Duration) time.Duration {
+			// Jitter scales with the resource's own poll interval, which the crossplane.io/poll-interval annotation can override.
+			jitter := time.Duration(float64(pollInterval) * float64(po.PollJitterPercentage) / 100)
+			return pollInterval + time.Duration((rand.Float64()-0.5)*2*float64(jitter))
+		}),
 		managed.WithRecorder(event.NewAPIRecorder(mgr.GetEventRecorderFor(name))),
 	}
 	opts = append(opts, cfg.ExtraOpts...)
