@@ -22,7 +22,6 @@ import (
 	xpcontroller "github.com/crossplane/crossplane-runtime/v2/pkg/controller"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/event"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/feature"
-	"github.com/crossplane/crossplane-runtime/v2/pkg/ratelimiter"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/reconciler/managed"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/resource"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/statemetrics"
@@ -100,7 +99,11 @@ func Setup(mgr ctrl.Manager, o xpcontroller.Options, cfg ControllerConfig) error
 		// no full Secret informer is started, so Secret data never lands in memory.
 		b = b.WatchesMetadata(&corev1.Secret{}, h)
 	}
-	if err := b.Complete(ratelimiter.NewReconciler(name, r, o.GlobalRateLimiter)); err != nil {
+	// When the global bucket is empty, the wrapper returns RequeueAfter,
+	// and controller-runtime then Forgets the item, so a failing MR's backoff resets to 1s.
+	// A dozen MRs with bad credentials keep the bucket empty and retry several times a second.
+	// Here each retry is a failed DB login, which can trip lockout policies (see #510).
+	if err := b.Complete(r); err != nil {
 		return fmt.Errorf("cannot setup %s controller: %w", cfg.GVK.Kind, err)
 	}
 	return nil
