@@ -109,9 +109,8 @@ func (c *external) Observe(ctx context.Context, mg *namespacedv1alpha1.Extension
 		Version: new(string),
 	}
 
-	// The default version is read in the same query so status shows
-	// whether an update is available, e.g. installed 1.7, default 1.8.
-	// It is NULL when the control file is gone.
+	// Read the default version alongside the installed version.
+	// It is NULL when the control file is missing.
 	var defaultVersion string
 
 	query := "SELECT e.extversion, COALESCE(a.default_version, '') " +

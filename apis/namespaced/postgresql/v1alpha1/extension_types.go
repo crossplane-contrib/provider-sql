@@ -65,9 +65,9 @@ type ExtensionObservation struct {
 	// +optional
 	InstalledVersion string `json:"installedVersion,omitempty"`
 
-	// DefaultVersion is the version the engine installs by default
-	// (pg_available_extensions.default_version). An update is
-	// available when it differs from InstalledVersion.
+	// DefaultVersion is the version PostgreSQL uses for CREATE EXTENSION
+	// and ALTER EXTENSION UPDATE when no version is specified
+	// (pg_available_extensions.default_version).
 	// +optional
 	DefaultVersion string `json:"defaultVersion,omitempty"`
 }
