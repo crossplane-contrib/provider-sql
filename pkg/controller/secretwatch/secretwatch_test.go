@@ -62,7 +62,6 @@ func TestEnqueueReferencing(t *testing.T) {
 	}
 	c := fake.NewClientBuilder().
 		WithScheme(s).
-		WithIndex(&v1alpha1.Role{}, indexKey, indexer(ref)).
 		WithObjects(
 			role("a", "r1", "pw"),
 			role("a", "r2", "pw"),
@@ -71,7 +70,7 @@ func TestEnqueueReferencing(t *testing.T) {
 			role("b", "r5", "pw"),
 		).
 		Build()
-	fn := enqueueReferencing(c, logging.NewNopLogger(), &v1alpha1.RoleList{})
+	fn := enqueueReferencing(c, logging.NewNopLogger(), &v1alpha1.RoleList{}, ref)
 
 	cases := map[string]struct {
 		secret *corev1.Secret

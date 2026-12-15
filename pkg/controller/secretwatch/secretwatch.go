@@ -21,7 +21,6 @@ package secretwatch
 import (
 	"context"
 
-	"github.com/pkg/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -32,42 +31,25 @@ import (
 	"github.com/crossplane/crossplane-runtime/v2/pkg/logging"
 )
 
-const (
-	indexKey = "spec.forProvider.passwordSecretRef"
-
-	errIndex = "cannot index managed resources by passwordSecretRef"
-	errList  = "cannot list managed resources referencing secret"
-)
+const errList = "cannot list managed resources referencing secret"
 
 // SecretRefFn returns the Secret referenced by the passwordSecretRef of obj,
 // and false if obj references none.
 type SecretRefFn func(obj client.Object) (types.NamespacedName, bool)
 
-// PasswordSecretRef indexes objects of the type of obj by the Secret their
-// passwordSecretRef points at, and returns a handler for Secret events that
-// enqueues every object in list referencing the changed Secret.
-func PasswordSecretRef(mgr ctrl.Manager, log logging.Logger, obj client.Object, list client.ObjectList, ref SecretRefFn) (handler.EventHandler, error) {
-	if err := mgr.GetFieldIndexer().IndexField(context.Background(), obj, indexKey, indexer(ref)); err != nil {
-		return nil, errors.Wrap(err, errIndex)
-	}
-	return handler.EnqueueRequestsFromMapFunc(enqueueReferencing(mgr.GetClient(), log, list)), nil
+// PasswordSecretRef returns a handler for Secret events that enqueues every
+// object in list referencing the changed Secret.
+// Scan the cache per Secret event instead of indexing at setup.
+// Discovery can lag CRD establishment, and safe-start never retries setup (#526).
+func PasswordSecretRef(mgr ctrl.Manager, log logging.Logger, list client.ObjectList, ref SecretRefFn) handler.EventHandler {
+	return handler.EnqueueRequestsFromMapFunc(enqueueReferencing(mgr.GetClient(), log, list, ref))
 }
 
-func indexer(ref SecretRefFn) client.IndexerFunc {
-	return func(obj client.Object) []string {
-		nn, ok := ref(obj)
-		if !ok {
-			return nil
-		}
-		return []string{nn.String()}
-	}
-}
-
-func enqueueReferencing(c client.Reader, log logging.Logger, list client.ObjectList) handler.MapFunc {
+func enqueueReferencing(c client.Reader, log logging.Logger, list client.ObjectList, ref SecretRefFn) handler.MapFunc {
 	return func(ctx context.Context, s client.Object) []reconcile.Request {
-		key := types.NamespacedName{Namespace: s.GetNamespace(), Name: s.GetName()}.String()
+		key := types.NamespacedName{Namespace: s.GetNamespace(), Name: s.GetName()}
 		l := list.DeepCopyObject().(client.ObjectList)
-		if err := c.List(ctx, l, client.MatchingFields{indexKey: key}); err != nil {
+		if err := c.List(ctx, l); err != nil {
 			// The next poll still picks up the change.
 			log.Info(errList, "secret", key, "error", err)
 			return nil
@@ -81,6 +63,9 @@ func enqueueReferencing(c client.Reader, log logging.Logger, list client.ObjectL
 		for _, i := range items {
 			o, ok := i.(client.Object)
 			if !ok {
+				continue
+			}
+			if nn, ok := ref(o); !ok || nn != key {
 				continue
 			}
 			reqs = append(reqs, reconcile.Request{NamespacedName: types.NamespacedName{Namespace: o.GetNamespace(), Name: o.GetName()}})
