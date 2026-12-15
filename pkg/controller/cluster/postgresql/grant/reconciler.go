@@ -655,6 +655,8 @@ func (c *external) Observe(ctx context.Context, mg *v1alpha1.Grant) (managed.Ext
 func observeScanError(gp v1alpha1.GrantParameters, session string, err error) (managed.ExternalObservation, error) {
 	// Treat 3D000 as absence when the Grant names the session database.
 	// Memberships and grants on other databases can still exist.
+	// A Grant without a database is observed from the ProviderConfig's current
+	// default, which may not be where it was created, so keep the error.
 	// https://www.postgresql.org/docs/current/catalog-pg-auth-members.html
 	db := reference.FromPtrValue(gp.Database)
 	if postgresql.IsInvalidCatalog(err) && db != "" && db == session {
