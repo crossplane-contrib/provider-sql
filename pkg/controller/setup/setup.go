@@ -89,12 +89,7 @@ func Setup(mgr ctrl.Manager, o xpcontroller.Options, cfg ControllerConfig) error
 		For(cfg.Resource).
 		WithOptions(o.ForControllerRuntime())
 	if cfg.SecretRef != nil {
-		// Registered in the gate callback since the CRD may only appear after start;
-		// client-go indexes the items an informer already holds when an indexer is added late.
-		h, err := secretwatch.PasswordSecretRef(mgr, o.Logger, cfg.Resource, cfg.List, cfg.SecretRef)
-		if err != nil {
-			return fmt.Errorf("cannot setup %s controller: %w", cfg.GVK.Kind, err)
-		}
+		h := secretwatch.PasswordSecretRef(mgr, o.Logger, cfg.List, cfg.SecretRef)
 		// Metadata only: the handler needs just the Secret key, and with --enable-secret-cache=false
 		// no full Secret informer is started, so Secret data never lands in memory.
 		b = b.WatchesMetadata(&corev1.Secret{}, h)
