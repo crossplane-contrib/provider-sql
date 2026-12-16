@@ -57,14 +57,14 @@ const (
 
 // SetupGated adds a controller that reconciles User managed resources,
 // once its CRD is available.
-func SetupGated(mgr ctrl.Manager, o xpcontroller.Options) error {
-	return setup.SetupGated(mgr, o, Setup, v1alpha1.UserGroupVersionKind)
+func SetupGated(mgr ctrl.Manager, o xpcontroller.Options, po setup.ProviderOptions) error {
+	return setup.SetupGated(mgr, o, po, Setup, v1alpha1.UserGroupVersionKind)
 }
 
 // Setup adds a controller that reconciles User managed resources.
-func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
+func Setup(mgr ctrl.Manager, o xpcontroller.Options, po setup.ProviderOptions) error {
 	t := resource.NewLegacyProviderConfigUsageTracker(mgr.GetClient(), &v1alpha1.ProviderConfigUsage{})
-	return setup.Setup(mgr, o, setup.ControllerConfig{
+	return setup.Setup(mgr, o, po, setup.ControllerConfig{
 		GVK:       v1alpha1.UserGroupVersionKind,
 		Resource:  &v1alpha1.User{},
 		List:      &v1alpha1.UserList{},

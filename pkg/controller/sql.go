@@ -28,12 +28,13 @@ import (
 	namespacedmysql "github.com/crossplane-contrib/provider-sql/pkg/controller/namespaced/mysql"
 	namespacedpostgresql "github.com/crossplane-contrib/provider-sql/pkg/controller/namespaced/postgresql"
 	postgresqltls "github.com/crossplane-contrib/provider-sql/pkg/controller/postgresql/tls"
+	"github.com/crossplane-contrib/provider-sql/pkg/controller/setup"
 )
 
 // Setup creates all controllers with the supplied logger and adds
 // them to the supplied manager.
-func Setup(mgr ctrl.Manager, l controller.Options) error {
-	for _, setup := range []func(ctrl.Manager, controller.Options) error{
+func Setup(mgr ctrl.Manager, l controller.Options, po setup.ProviderOptions) error {
+	for _, setup := range []func(ctrl.Manager, controller.Options, setup.ProviderOptions) error{
 		clustermssql.Setup,
 		clustermysql.Setup,
 		clusterpostgresql.Setup,
@@ -42,7 +43,7 @@ func Setup(mgr ctrl.Manager, l controller.Options) error {
 		namespacedpostgresql.Setup,
 		postgresqltls.Setup,
 	} {
-		if err := setup(mgr, l); err != nil {
+		if err := setup(mgr, l, po); err != nil {
 			return err
 		}
 	}
@@ -51,8 +52,8 @@ func Setup(mgr ctrl.Manager, l controller.Options) error {
 
 // SetupGated creates the same controllers as Setup, but each one waits until its CRDs
 // are available (safe start). The PostgreSQL TLS controller starts right away.
-func SetupGated(mgr ctrl.Manager, l controller.Options) error {
-	for _, setup := range []func(ctrl.Manager, controller.Options) error{
+func SetupGated(mgr ctrl.Manager, l controller.Options, po setup.ProviderOptions) error {
+	for _, setup := range []func(ctrl.Manager, controller.Options, setup.ProviderOptions) error{
 		clustermssql.SetupGated,
 		clustermysql.SetupGated,
 		clusterpostgresql.SetupGated,
@@ -61,7 +62,7 @@ func SetupGated(mgr ctrl.Manager, l controller.Options) error {
 		namespacedpostgresql.SetupGated,
 		postgresqltls.Setup,
 	} {
-		if err := setup(mgr, l); err != nil {
+		if err := setup(mgr, l, po); err != nil {
 			return err
 		}
 	}

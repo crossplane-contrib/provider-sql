@@ -25,18 +25,19 @@ import (
 	"github.com/crossplane-contrib/provider-sql/pkg/controller/cluster/mssql/database"
 	"github.com/crossplane-contrib/provider-sql/pkg/controller/cluster/mssql/grant"
 	"github.com/crossplane-contrib/provider-sql/pkg/controller/cluster/mssql/user"
+	"github.com/crossplane-contrib/provider-sql/pkg/controller/setup"
 )
 
 // Setup creates all MSSQL controllers with the supplied logger and adds
 // them to the supplied manager.
-func Setup(mgr ctrl.Manager, o controller.Options) error {
-	for _, setup := range []func(ctrl.Manager, controller.Options) error{
+func Setup(mgr ctrl.Manager, o controller.Options, po setup.ProviderOptions) error {
+	for _, setup := range []func(ctrl.Manager, controller.Options, setup.ProviderOptions) error{
 		config.Setup,
 		database.Setup,
 		user.Setup,
 		grant.Setup,
 	} {
-		if err := setup(mgr, o); err != nil {
+		if err := setup(mgr, o, po); err != nil {
 			return err
 		}
 	}
@@ -45,14 +46,14 @@ func Setup(mgr ctrl.Manager, o controller.Options) error {
 
 // SetupGated creates all MSSQL controllers and adds them to the supplied manager.
 // Each controller starts once its CRDs are available.
-func SetupGated(mgr ctrl.Manager, o controller.Options) error {
-	for _, setup := range []func(ctrl.Manager, controller.Options) error{
+func SetupGated(mgr ctrl.Manager, o controller.Options, po setup.ProviderOptions) error {
+	for _, setup := range []func(ctrl.Manager, controller.Options, setup.ProviderOptions) error{
 		config.SetupGated,
 		database.SetupGated,
 		user.SetupGated,
 		grant.SetupGated,
 	} {
-		if err := setup(mgr, o); err != nil {
+		if err := setup(mgr, o, po); err != nil {
 			return err
 		}
 	}

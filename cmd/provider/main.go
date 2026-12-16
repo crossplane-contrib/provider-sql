@@ -52,6 +52,7 @@ import (
 
 	"github.com/crossplane-contrib/provider-sql/apis"
 	"github.com/crossplane-contrib/provider-sql/pkg/controller"
+	"github.com/crossplane-contrib/provider-sql/pkg/controller/setup"
 )
 
 func main() {
@@ -59,6 +60,7 @@ func main() {
 		app                      = kingpin.New(filepath.Base(os.Args[0]), "SQL support for Crossplane.").DefaultEnvars()
 		debug                    = app.Flag("debug", "Run with debug logging.").Short('d').Bool()
 		pollInterval             = app.Flag("poll", "Poll interval controls how often an individual resource should be checked for drift.").Default("10m").Duration()
+		pollJitterPercentage     = app.Flag("poll-jitter-percentage", "Percentage of jitter to apply to poll interval. It cannot be negative, and must be less than 100.").Default("10").Uint()
 		syncPeriod               = app.Flag("sync", "How often all resources will be double-checked for drift from the desired state.").Short('s').Default("1h").Duration()
 		leaderElection           = app.Flag("leader-election", "Use leader election for the controller manager.").Short('l').Default("false").Envar("LEADER_ELECTION").Bool()
 		maxReconcileRate         = app.Flag("max-reconcile-rate", "The global maximum rate per second at which resources may be checked for drift from the desired state.").Default("10").Int()
@@ -68,6 +70,10 @@ func main() {
 		enableSecretCache        = app.Flag("enable-secret-cache", "Cache Secrets in memory. Disable to read Secrets directly from the API server, trading API requests for a smaller memory footprint.").Default("true").Envar("ENABLE_SECRET_CACHE").Bool()
 	)
 	kingpin.MustParse(app.Parse(os.Args[1:]))
+
+	if *pollJitterPercentage >= 100 {
+		kingpin.Fatalf("invalid --poll-jitter-percentage %v must be less than 100", *pollJitterPercentage)
+	}
 
 	zl := zap.New(zap.UseDevMode(*debug))
 	log := logging.NewLogrLogger(zl.WithName("provider-sql"))
@@ -134,6 +140,10 @@ func main() {
 		Features:                &feature.Flags{},
 		MetricOptions:           &mo,
 	}
+	po := setup.ProviderOptions{
+		PollJitterPercentage: *pollJitterPercentage,
+	}
+
 	if *enableManagementPolicies {
 		o.Features.Enable(feature.EnableBetaManagementPolicies)
 		log.Info("Beta feature enabled", "flag", feature.EnableBetaManagementPolicies)
@@ -162,10 +172,10 @@ func main() {
 			},
 		}
 		kingpin.FatalIfError(customresourcesgate.Setup(mgr, gateOpts), "Cannot setup CRD gate controller")
-		kingpin.FatalIfError(controller.SetupGated(mgr, o), "Cannot setup SQL controllers")
+		kingpin.FatalIfError(controller.SetupGated(mgr, o, po), "Cannot setup SQL controllers")
 	} else {
 		log.Info("Provider has missing RBAC permissions for watching CRDs, controller SafeStart capability will be disabled")
-		kingpin.FatalIfError(controller.Setup(mgr, o), "Cannot setup SQL controllers")
+		kingpin.FatalIfError(controller.Setup(mgr, o, po), "Cannot setup SQL controllers")
 	}
 	kingpin.FatalIfError(mgr.Start(ctrl.SetupSignalHandler()), "Cannot start controller manager")
 }

@@ -53,14 +53,14 @@ const (
 
 // SetupGated adds a controller that reconciles Database managed resources,
 // once its CRD is available.
-func SetupGated(mgr ctrl.Manager, o xpcontroller.Options) error {
-	return setup.SetupGated(mgr, o, Setup, clusterv1alpha1.DatabaseGroupVersionKind)
+func SetupGated(mgr ctrl.Manager, o xpcontroller.Options, po setup.ProviderOptions) error {
+	return setup.SetupGated(mgr, o, po, Setup, clusterv1alpha1.DatabaseGroupVersionKind)
 }
 
 // Setup adds a controller that reconciles Database managed resources.
-func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
+func Setup(mgr ctrl.Manager, o xpcontroller.Options, po setup.ProviderOptions) error {
 	t := resource.NewLegacyProviderConfigUsageTracker(mgr.GetClient(), &clusterv1alpha1.ProviderConfigUsage{})
-	return setup.Setup(mgr, o, setup.ControllerConfig{
+	return setup.Setup(mgr, o, po, setup.ControllerConfig{
 		GVK:      clusterv1alpha1.DatabaseGroupVersionKind,
 		Resource: &clusterv1alpha1.Database{},
 		List:     &clusterv1alpha1.DatabaseList{},
