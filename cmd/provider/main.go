@@ -61,12 +61,22 @@ func main() {
 		pollInterval             = app.Flag("poll", "Poll interval controls how often an individual resource should be checked for drift.").Default("10m").Duration()
 		syncPeriod               = app.Flag("sync", "How often all resources will be double-checked for drift from the desired state.").Short('s').Default("1h").Duration()
 		leaderElection           = app.Flag("leader-election", "Use leader election for the controller manager.").Short('l').Default("false").Envar("LEADER_ELECTION").Bool()
-		maxReconcileRate         = app.Flag("max-reconcile-rate", "The global maximum rate per second at which resources may be checked for drift from the desired state.").Default("10").Int()
+		maxReconcileRate         = app.Flag("max-reconcile-rate", "The global maximum number of reconciles per second across all controllers, with bursts of up to 10 times this rate.").Default("10").Int()
+		maxConcurrentReconciles  = app.Flag("max-concurrent-reconciles", "The maximum number of resources each controller reconciles at the same time.").Default("10").Int()
 		enableManagementPolicies = app.Flag("enable-management-policies", "Enable/disable support for Management Policies.").Default("true").Envar("ENABLE_MANAGEMENT_POLICIES").Bool()
 		pollStateMetricInterval  = app.Flag("poll-state-metric", "State metric recording interval.").Default("5s").Duration()
 		metricsBindAddress       = app.Flag("metrics-bind-address", "The address the metrics endpoint binds to.").Default(":8080").String()
 		enableSecretCache        = app.Flag("enable-secret-cache", "Cache Secrets in memory. Disable to read Secrets directly from the API server, trading API requests for a smaller memory footprint.").Default("true").Envar("ENABLE_SECRET_CACHE").Bool()
 	)
+	app.Validate(func(*kingpin.Application) error {
+		switch {
+		case *maxReconcileRate <= 0:
+			return fmt.Errorf("--max-reconcile-rate must be positive, got %d", *maxReconcileRate)
+		case *maxConcurrentReconciles <= 0:
+			return fmt.Errorf("--max-concurrent-reconciles must be positive, got %d", *maxConcurrentReconciles)
+		}
+		return nil
+	})
 	kingpin.MustParse(app.Parse(os.Args[1:]))
 
 	zl := zap.New(zap.UseDevMode(*debug))
@@ -128,7 +138,7 @@ func main() {
 
 	o := xpcontroller.Options{
 		Logger:                  log,
-		MaxConcurrentReconciles: *maxReconcileRate,
+		MaxConcurrentReconciles: *maxConcurrentReconciles,
 		PollInterval:            *pollInterval,
 		GlobalRateLimiter:       ratelimiter.NewGlobal(*maxReconcileRate),
 		Features:                &feature.Flags{},
