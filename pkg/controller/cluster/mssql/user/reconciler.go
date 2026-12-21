@@ -155,6 +155,11 @@ func (c *external) Observe(ctx context.Context, mg *v1alpha1.User) (managed.Exte
 		return managed.ExternalObservation{}, errors.Wrap(err, errSelectUser)
 	}
 
+	// The password Secret may already be gone, for example when the namespace is being deleted.
+	if meta.WasDeleted(mg) {
+		return managed.ExternalObservation{ResourceExists: true}, nil
+	}
+
 	mg.SetConditions(xpv2.Available())
 
 	_, pwdChanged, err := c.getPassword(ctx, mg)

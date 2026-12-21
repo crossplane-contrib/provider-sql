@@ -303,6 +303,33 @@ func TestObserve(t *testing.T) {
 				err: errors.Wrap(errBoom, errSelectUser),
 			},
 		},
+		"DeletedWithoutPasswordSecret": {
+			reason: "We should report that a user being deleted exists without reading its password Secret, which may already be gone",
+			fields: fields{
+				db: mockDB{
+					MockScan: func(ctx context.Context, q xsql.Query, dest ...interface{}) error { return nil },
+				},
+				kube: &test.MockClient{
+					MockGet: test.NewMockGetFn(errBoom),
+				},
+			},
+			args: args{
+				mg: &v1alpha1.User{
+					ObjectMeta: metav1.ObjectMeta{DeletionTimestamp: ptr.To(metav1.Now())},
+					Spec: v1alpha1.UserSpec{
+						ForProvider: v1alpha1.UserParameters{
+							PasswordSecretRef: &xpv2.LocalSecretKeySelector{
+								LocalSecretReference: xpv2.LocalSecretReference{Name: "example"},
+								Key:                  "password",
+							},
+						},
+					},
+				},
+			},
+			want: want{
+				o: managed.ExternalObservation{ResourceExists: true},
+			},
+		},
 		"Success": {
 			reason: "We should return no error if we can successfully select our user, and publish its username and the server's endpoint and port",
 			fields: fields{

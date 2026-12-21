@@ -255,6 +255,33 @@ func TestObserve(t *testing.T) {
 				err: errors.Wrap(errBoom, errSelectRole),
 			},
 		},
+		"DeletedWithoutPasswordSecret": {
+			reason: "We should report that a role being deleted exists without reading its password Secret, which may already be gone",
+			fields: fields{
+				db: mockDB{
+					MockScan: func(ctx context.Context, q xsql.Query, dest ...interface{}) error { return nil },
+				},
+				kube: &test.MockClient{
+					MockGet: test.NewMockGetFn(errBoom),
+				},
+			},
+			args: args{
+				mg: &v1alpha1.Role{
+					ObjectMeta: v1.ObjectMeta{DeletionTimestamp: ptr.To(v1.Now())},
+					Spec: v1alpha1.RoleSpec{
+						ForProvider: v1alpha1.RoleParameters{
+							PasswordSecretRef: &xpv2.SecretKeySelector{
+								SecretReference: xpv2.SecretReference{Name: "example", Namespace: "default"},
+								Key:             "password",
+							},
+						},
+					},
+				},
+			},
+			want: want{
+				o: managed.ExternalObservation{ResourceExists: true},
+			},
+		},
 		"Success": {
 			reason: "We should return no error if we can successfully select our role, and publish its username and the server's endpoint and port",
 			fields: fields{
