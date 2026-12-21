@@ -70,9 +70,10 @@ func NewWithPasswordProvider(creds map[string][]byte, tls *string, binlog *bool,
 // db returns the shared connection pool for this client's connection
 // settings. It is owned by the pool cache and must not be closed.
 func (c mySQLDB) db() (*sql.DB, error) {
-	// The DSN does not show how a password provider signs in, so the key
-	// names it separately.
-	key := strings.Join([]string{driverName, c.dsn, c.pool.Identity}, "\x00")
+	// The DSN names a registered TLS configuration but not the certificates it
+	// was built from, nor how a password provider signs in, so the key names
+	// them separately.
+	key := strings.Join([]string{driverName, c.dsn, tlsFingerprint(c.tls), c.pool.Identity}, "\x00")
 	return pool.Get(key, pool.Target{Server: driverName + "\x00" + net.JoinHostPort(xsql.Host(c.endpoint), c.port)}, c.pool.Config, c.open)
 }
 

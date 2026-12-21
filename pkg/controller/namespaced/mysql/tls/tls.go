@@ -6,10 +6,11 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"strconv"
 
 	namespacedv1alpha1 "github.com/crossplane-contrib/provider-sql/apis/namespaced/mysql/v1alpha1"
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/mysql"
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
-	"github.com/go-sql-driver/mysql"
 	"github.com/pkg/errors"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -78,14 +79,16 @@ func registerTLS(ctx context.Context, kube client.Client, tlsName string, cfg *n
 		RootCAs:            pool,
 		InsecureSkipVerify: cfg.InsecureSkipVerify, //nolint:gosec // Explicit operator setting retained for compatibility.
 	}
+	material := [][]byte{caCert, []byte(strconv.FormatBool(cfg.InsecureSkipVerify))}
 	if cfg.ClientCert.SecretRef.Name != "" {
 		keyPair, err := getClientKeyPair(ctx, kube, cfg)
 		if err != nil {
 			return err
 		}
 		config.Certificates = []tls.Certificate{keyPair}
+		material = append(material, keyPair.Certificate...)
 	}
-	return mysql.RegisterTLSConfig(tlsName, config)
+	return mysql.RegisterTLSConfig(tlsName, config, material...)
 }
 
 func getClientKeyPair(ctx context.Context, kube client.Client, cfg *namespacedv1alpha1.TLSConfig) (tls.Certificate, error) {

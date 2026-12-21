@@ -72,6 +72,13 @@ func TestPoolKey(t *testing.T) {
 	if a == b {
 		t.Error("clients that verify the server with different TLS configurations should not share a pool")
 	}
+	// A CA rotation registers the configuration again under the same name.
+	if err := RegisterTLSConfig("provider-sql-postgresql-pool-test-a", &tls.Config{MinVersion: tls.VersionTLS12}, []byte("new CA")); err != nil {
+		t.Fatal(err)
+	}
+	if poolOf(t, New(poolTestCreds, "app", "pqgo-provider-sql-postgresql-pool-test-a", opts)) == a {
+		t.Error("a client should not reuse connections verified with a replaced CA")
+	}
 }
 
 func TestCloseDatabase(t *testing.T) {

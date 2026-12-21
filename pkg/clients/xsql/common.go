@@ -2,6 +2,9 @@ package xsql
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strconv"
@@ -40,6 +43,20 @@ func CloseDatabase(db DB, database string) {
 	if c, ok := db.(DatabaseCloser); ok {
 		c.CloseDatabase(database)
 	}
+}
+
+// Fingerprint returns a digest of the certificate data a TLS configuration was
+// built from. A client that selects a registered TLS configuration by name adds
+// its fingerprint to the connection pool key, so that connections verified
+// with replaced certificates are not reused.
+func Fingerprint(material ...[]byte) string {
+	h := sha256.New()
+	for _, m := range material {
+		// Prefix each part with its length, so that parts cannot run together.
+		_ = binary.Write(h, binary.BigEndian, uint64(len(m)))
+		h.Write(m)
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // ParseVersion parses a database version string into an integer

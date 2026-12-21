@@ -82,7 +82,7 @@ func newPostgresDB(creds map[string][]byte, database, sslmode string, passwordPr
 func (c postgresDB) db() (*sql.DB, error) {
 	// The DSN carries neither the registered TLS configuration nor how a
 	// password provider signs in, so the key names them separately.
-	key := strings.Join([]string{driverName, c.dsn, c.sslmode, c.pool.Identity}, "\x00")
+	key := strings.Join([]string{driverName, c.dsn, c.sslmode, tlsFingerprint(c.sslmode), c.pool.Identity}, "\x00")
 	return pool.Get(key, c.target(c.database), c.pool.Config, c.open)
 }
 
