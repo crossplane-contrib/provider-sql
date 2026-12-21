@@ -20,6 +20,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
+
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 )
 
 // A ProviderConfigSpec defines the desired state of a ProviderConfig.
@@ -42,6 +44,49 @@ type ProviderConfigSpec struct {
 	// When set, sslMode must be verify-ca or verify-full.
 	// +optional
 	TLSConfig *TLSConfig `json:"tlsConfig,omitempty"`
+
+	// ConnectionPool tunes the connection pools used for connections
+	// established with this ProviderConfig.
+	// +optional
+	ConnectionPool *ConnectionPool `json:"connectionPool,omitempty"`
+}
+
+// ConnectionPool tunes the connection pools the provider keeps for connections
+// established with this configuration. Managed resources that connect to the
+// same database with the same settings share a pool, and these limits apply
+// to each pool.
+type ConnectionPool struct {
+	// MaxOpenConnections is the maximum number of open connections in a pool.
+	// 0 means unlimited. Defaults to 10.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	MaxOpenConnections *int `json:"maxOpenConnections,omitempty"`
+
+	// MaxIdleConnections is the maximum number of idle connections retained
+	// in a pool. Defaults to 5.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	MaxIdleConnections *int `json:"maxIdleConnections,omitempty"`
+
+	// MaxConnLifetime is the maximum amount of time a connection may be
+	// reused, as a Go duration string (e.g. "1h", "30m"). Defaults to 1h.
+	// +optional
+	MaxConnLifetime *metav1.Duration `json:"maxConnLifetime,omitempty"`
+
+	// MaxConnIdleTime is the maximum amount of time a connection may remain
+	// idle before being closed, as a Go duration string (e.g. "10m").
+	// Defaults to 10m.
+	// +optional
+	MaxConnIdleTime *metav1.Duration `json:"maxConnIdleTime,omitempty"`
+}
+
+// ToPoolConfig converts the API ConnectionPool to a pool.Config, applying
+// defaults for any unset field and for a nil receiver.
+func (p *ConnectionPool) ToPoolConfig() pool.Config {
+	if p == nil {
+		return pool.Default
+	}
+	return pool.WithDefaults(p.MaxOpenConnections, p.MaxIdleConnections, p.MaxConnLifetime, p.MaxConnIdleTime)
 }
 
 // TLSConfig selects the CA bundle for PostgreSQL server verification.
