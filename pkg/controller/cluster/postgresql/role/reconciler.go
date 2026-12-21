@@ -244,6 +244,11 @@ func (c *external) Observe(ctx context.Context, mg *v1alpha1.Role) (managed.Exte
 	if err != nil {
 		return managed.ExternalObservation{}, errors.Wrap(err, errSelectRole)
 	}
+
+	// The password Secret may already be gone, for example when the namespace is being deleted.
+	if meta.WasDeleted(mg) {
+		return managed.ExternalObservation{ResourceExists: true}, nil
+	}
 	if len(rolconfigs) > 0 {
 		var rc []v1alpha1.RoleConfigurationParameter
 		for _, c := range rolconfigs {

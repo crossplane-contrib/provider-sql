@@ -225,23 +225,12 @@ func (c *external) Observe(ctx context.Context, mg *v1alpha1.User) (managed.Exte
 		return managed.ExternalObservation{}, errors.Wrap(err, errSelectUser)
 	}
 
-	// Hydrate observed.AuthenticationPlugin when the spec opts into a plugin, or
-	// when the user carries a non-default-password plugin. Password plugins
-	// (caching_sha2_password, mysql_native_password, sha256_password) store an
-	// opaque hash in authentication_string and are the implicit default when the
-	// user was created with IDENTIFIED BY '<pwd>', so when the spec does NOT
-	// request a plugin we leave AuthenticationPlugin nil to match a spec that
-	// omits it. When the spec DOES request one — including a password plugin — we
-	// must hydrate the observed value, otherwise upToDate() can never converge and
-	// the resource reconciles forever.
-	specifiesPlugin := mg.Spec.ForProvider.AuthenticationPlugin != nil
-	if pluginName != "" && (specifiesPlugin || !isPasswordPlugin(pluginName)) {
-		observed.AuthenticationPlugin = &v1alpha1.AuthenticationPlugin{Name: pluginName}
-		if authString != "" {
-			as := authString
-			observed.AuthenticationPlugin.AuthString = &as
-		}
+	// The password Secret may already be gone, for example when the namespace is being deleted.
+	if meta.WasDeleted(mg) {
+		return managed.ExternalObservation{ResourceExists: true}, nil
 	}
+
+	observed.AuthenticationPlugin = observedAuthenticationPlugin(mg.Spec.ForProvider.AuthenticationPlugin != nil, pluginName, authString)
 
 	// When the user is configured with a non-default auth plugin (e.g., AWS
 	// IAM auth), there is no password to compare. Skip the password drift
@@ -272,6 +261,26 @@ func (c *external) Observe(ctx context.Context, mg *v1alpha1.User) (managed.Exte
 		// change.
 		ConnectionDetails: xsql.WithoutEmptyValues(c.db.GetConnectionDetails(username, "")),
 	}, nil
+}
+
+// observedAuthenticationPlugin returns the observed plugin when the spec opts
+// into a plugin, or when the user carries a non-default-password plugin. Password plugins
+// (caching_sha2_password, mysql_native_password, sha256_password) store an
+// opaque hash in authentication_string and are the implicit default when the
+// user was created with IDENTIFIED BY '<pwd>', so when the spec does NOT
+// request a plugin we leave AuthenticationPlugin nil to match a spec that
+// omits it. When the spec DOES request one — including a password plugin — we
+// must hydrate the observed value, otherwise upToDate() can never converge and
+// the resource reconciles forever.
+func observedAuthenticationPlugin(specifiesPlugin bool, pluginName, authString string) *v1alpha1.AuthenticationPlugin {
+	if pluginName == "" || (!specifiesPlugin && isPasswordPlugin(pluginName)) {
+		return nil
+	}
+	p := &v1alpha1.AuthenticationPlugin{Name: pluginName}
+	if authString != "" {
+		p.AuthString = &authString
+	}
+	return p
 }
 
 // isPasswordPlugin reports whether the given MySQL plugin name is one of the
