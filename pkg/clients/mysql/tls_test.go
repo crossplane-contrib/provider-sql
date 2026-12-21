@@ -35,6 +35,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 )
@@ -149,7 +150,9 @@ func TestIAMTLSNegotiation(t *testing.T) {
 				mode = &tc.mode
 			}
 			signed := 0
-			db := NewWithPasswordProvider(map[string][]byte{xpv2.CredentialsSecretEndpointKey: []byte(host), xpv2.CredentialsSecretPortKey: []byte(port), xpv2.CredentialsSecretUserKey: []byte("iam-user")}, EnsureTLS(mode), nil, true, func(context.Context) (string, error) { signed++; return "fresh-token", nil })
+			// Each subtest gets its own pool identity, so that it does not reuse a pool
+			// cached by an earlier subtest whose listener had the same port.
+			db := NewWithPasswordProvider(map[string][]byte{xpv2.CredentialsSecretEndpointKey: []byte(host), xpv2.CredentialsSecretPortKey: []byte(port), xpv2.CredentialsSecretUserKey: []byte("iam-user")}, EnsureTLS(mode), nil, true, func(context.Context) (string, error) { signed++; return "fresh-token", nil }, pool.Options{Config: pool.Default, Identity: t.Name()})
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			var value int

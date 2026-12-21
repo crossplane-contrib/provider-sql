@@ -24,6 +24,7 @@ import (
 	"github.com/crossplane-contrib/provider-sql/apis/cluster/mysql/v1alpha1"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/awsiam"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/mysql"
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 	"github.com/crossplane-contrib/provider-sql/pkg/controller/cluster/mysql/tls"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -47,4 +48,13 @@ func Configure(ctx context.Context, kube client.Client, pc *v1alpha1.ProviderCon
 		mode = mysql.EnsureTLS(mode)
 	}
 	return mode, iam, password, nil
+}
+
+// PoolOptions selects and tunes the shared connection pool for pc.
+func PoolOptions(pc *v1alpha1.ProviderConfig, secretData map[string][]byte) pool.Options {
+	opts := pool.Options{Config: pc.Spec.ConnectionPool.ToPoolConfig()}
+	if pc.Spec.Credentials.Source == v1alpha1.CredentialsSourceAWSIAMAuth {
+		opts.Identity = awsiam.PoolIdentity(pc.Spec.Credentials.Region, secretData)
+	}
+	return opts
 }

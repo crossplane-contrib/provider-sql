@@ -11,6 +11,7 @@ import (
 	"github.com/crossplane-contrib/provider-sql/apis/namespaced/mysql/v1alpha1"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/awsiam"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/mysql"
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 	"github.com/crossplane-contrib/provider-sql/pkg/controller/namespaced/errors"
 
@@ -26,6 +27,7 @@ type ProviderInfo struct {
 	// Cleartext is true when the connection uses AWS IAM auth, requiring the
 	// MySQL client to set allowCleartextPasswords=true.
 	Cleartext bool
+	Pool      pool.Options
 }
 
 // newIAMToken prepares a token provider used for every physical connection.
@@ -41,6 +43,7 @@ func GetProviderConfig(ctx context.Context, kube client.Client, mg resource.Mode
 		source         v1alpha1.MySQLConnectionSecretSource
 		region         *string
 		configIdentity string
+		poolOpts       pool.Options
 	)
 
 	switch mg.GetProviderConfigReference().Kind {
@@ -63,6 +66,7 @@ func GetProviderConfig(ctx context.Context, kube client.Client, mg resource.Mode
 		tlsMode = providerConfig.Spec.TLS
 		tlsConfig = providerConfig.Spec.TLSConfig
 		keyMapping = providerConfig.Spec.Credentials.SecretKeyMapping.ToMap()
+		poolOpts.Config = providerConfig.Spec.ConnectionPool.ToPoolConfig()
 		source = providerConfig.Spec.Credentials.Source
 		region = providerConfig.Spec.Credentials.Region
 		configIdentity = "ProviderConfig/" + providerConfig.Namespace + "/" + providerConfig.Name
@@ -85,6 +89,7 @@ func GetProviderConfig(ctx context.Context, kube client.Client, mg resource.Mode
 		tlsMode = clusterProviderConfig.Spec.TLS
 		tlsConfig = clusterProviderConfig.Spec.TLSConfig
 		keyMapping = clusterProviderConfig.Spec.Credentials.SecretKeyMapping.ToMap()
+		poolOpts.Config = clusterProviderConfig.Spec.ConnectionPool.ToPoolConfig()
 		source = clusterProviderConfig.Spec.Credentials.Source
 		region = clusterProviderConfig.Spec.Credentials.Region
 		configIdentity = "ClusterProviderConfig/" + clusterProviderConfig.Name
@@ -114,6 +119,7 @@ func GetProviderConfig(ctx context.Context, kube client.Client, mg resource.Mode
 			return ProviderInfo{}, errors.GenerateIAMTokenError(err)
 		}
 		cleartext = true
+		poolOpts.Identity = awsiam.PoolIdentity(region, secretData)
 		// Default IAM connections to verified TLS using the configured trust roots.
 		tlsMode = mysql.EnsureTLS(tlsMode)
 	}
@@ -125,5 +131,6 @@ func GetProviderConfig(ctx context.Context, kube client.Client, mg resource.Mode
 		TLS:                tlsMode,
 		TLSConfig:          tlsConfig,
 		Cleartext:          cleartext,
+		Pool:               poolOpts,
 	}, nil
 }

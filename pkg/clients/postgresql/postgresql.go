@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 	"github.com/lib/pq"
 	"github.com/lib/pq/pqerror"
@@ -24,6 +25,8 @@ const (
 
 	// redactedPassword replaces the password in the DSN that error messages show.
 	redactedPassword = "xxxxx"
+
+	driverName = "postgres"
 )
 
 type postgresDB struct {
@@ -32,23 +35,27 @@ type postgresDB struct {
 	endpoint         string
 	port             string
 	sslmode          string
+	database         string
 	passwordProvider xsql.PasswordProvider
+	pool             pool.Options
 }
 
 // New returns a new PostgreSQL database client. The default database name is
 // an empty string. The underlying pq library will default to either using the
 // value of PGDATABASE, or if unset, the hardcoded string 'postgres'.
 // The sslmode defines the mode used to set up the connection for the provider.
-func New(creds map[string][]byte, database, sslmode string) xsql.DB {
-	return newPostgresDB(creds, database, sslmode, nil)
+// The pool options select and tune the shared connection pool used for all
+// queries issued by this client.
+func New(creds map[string][]byte, database, sslmode string, poolOpts pool.Options) xsql.DB {
+	return newPostgresDB(creds, database, sslmode, nil, poolOpts)
 }
 
 // NewWithPasswordProvider configures credentials generated for each physical connection.
-func NewWithPasswordProvider(creds map[string][]byte, database, sslmode string, password xsql.PasswordProvider) xsql.DB {
-	return newPostgresDB(creds, database, sslmode, password)
+func NewWithPasswordProvider(creds map[string][]byte, database, sslmode string, password xsql.PasswordProvider, poolOpts pool.Options) xsql.DB {
+	return newPostgresDB(creds, database, sslmode, password, poolOpts)
 }
 
-func newPostgresDB(creds map[string][]byte, database, sslmode string, passwordProvider xsql.PasswordProvider) postgresDB {
+func newPostgresDB(creds map[string][]byte, database, sslmode string, passwordProvider xsql.PasswordProvider, poolOpts pool.Options) postgresDB {
 	endpoint := string(creds[xpv2.CredentialsSecretEndpointKey])
 	port := string(creds[xpv2.CredentialsSecretPortKey])
 	username := string(creds[xpv2.CredentialsSecretUserKey])
@@ -65,8 +72,28 @@ func newPostgresDB(creds map[string][]byte, database, sslmode string, passwordPr
 	return postgresDB{
 		dsn:      DSN(username, password, endpoint, port, database, connectionSSLMode(sslmode)),
 		redacted: DSN(username, masked, endpoint, port, database, connectionSSLMode(sslmode)),
-		endpoint: endpoint, port: port, sslmode: sslmode, passwordProvider: passwordProvider,
+		endpoint: endpoint, port: port, sslmode: sslmode, database: database,
+		passwordProvider: passwordProvider, pool: poolOpts,
 	}
+}
+
+// db returns the shared connection pool for this client's connection
+// settings. It is owned by the pool cache and must not be closed.
+func (c postgresDB) db() (*sql.DB, error) {
+	// The DSN carries neither the registered TLS configuration nor how a
+	// password provider signs in, so the key names them separately.
+	key := strings.Join([]string{driverName, c.dsn, c.sslmode, c.pool.Identity}, "\x00")
+	return pool.Get(key, c.target(c.database), c.pool.Config, c.open)
+}
+
+func (c postgresDB) target(database string) pool.Target {
+	return pool.Target{Server: driverName + "\x00" + net.JoinHostPort(xsql.Host(c.endpoint), c.port), Database: database}
+}
+
+// CloseDatabase closes the pooled connections to database on this client's
+// server, so that it can be dropped.
+func (c postgresDB) CloseDatabase(database string) {
+	pool.CloseDatabase(c.target(database))
 }
 
 func (c postgresDB) open() (*sql.DB, error) {
@@ -165,12 +192,10 @@ func DSN(username, password, endpoint, port, database, sslmode string) string {
 // ExecTx executes an array of queries, committing if all are successful and
 // rolling back immediately on failure.
 func (c postgresDB) ExecTx(ctx context.Context, ql []xsql.Query) error {
-	d, err := c.open()
+	d, err := c.db()
 	if err != nil {
 		return err
 	}
-
-	defer d.Close() //nolint:errcheck
 
 	return execTx(ctx, d, ql)
 }
@@ -194,11 +219,10 @@ func execTx(ctx context.Context, d *sql.DB, ql []xsql.Query) error {
 
 // Exec the supplied query.
 func (c postgresDB) Exec(ctx context.Context, q xsql.Query) error {
-	d, err := c.open()
+	d, err := c.db()
 	if err != nil {
 		return err
 	}
-	defer d.Close() //nolint:errcheck
 
 	_, err = d.ExecContext(ctx, q.String, q.Parameters...)
 	return err
@@ -206,11 +230,10 @@ func (c postgresDB) Exec(ctx context.Context, q xsql.Query) error {
 
 // Query the supplied query.
 func (c postgresDB) Query(ctx context.Context, q xsql.Query) (*sql.Rows, error) {
-	d, err := c.open()
+	d, err := c.db()
 	if err != nil {
 		return nil, err
 	}
-	defer d.Close() //nolint:errcheck
 
 	rows, err := d.QueryContext(ctx, q.String, q.Parameters...)
 	return rows, err
@@ -218,11 +241,10 @@ func (c postgresDB) Query(ctx context.Context, q xsql.Query) (*sql.Rows, error) 
 
 // Scan the results of the supplied query into the supplied destination.
 func (c postgresDB) Scan(ctx context.Context, q xsql.Query, dest ...interface{}) error {
-	db, err := c.open()
+	db, err := c.db()
 	if err != nil {
 		return err
 	}
-	defer db.Close() //nolint:errcheck
 
 	return db.QueryRowContext(ctx, q.String, q.Parameters...).Scan(dest...)
 }
@@ -240,11 +262,10 @@ func (c postgresDB) GetConnectionDetails(username, password string) managed.Conn
 // GetServerVersion returns the PostgreSQL server version as an integer.
 // For example, PostgreSQL 16.2 returns 160002 (major*10000 + minor).
 func (c postgresDB) GetServerVersion(ctx context.Context) (int, error) {
-	db, err := c.open()
+	db, err := c.db()
 	if err != nil {
 		return 0, err
 	}
-	defer db.Close() //nolint:errcheck
 
 	var version int
 	if err := db.QueryRowContext(ctx, "SELECT current_setting('server_version_num')::int").Scan(&version); err != nil {

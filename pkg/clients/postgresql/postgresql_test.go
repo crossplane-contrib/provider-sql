@@ -16,6 +16,7 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/lib/pq"
 
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 )
 
@@ -131,7 +132,7 @@ func TestPasswordProviderRejectsMalformedConfigBeforeSigning(t *testing.T) {
 			}, tc.database, "verify-full", func(context.Context) (string, error) {
 				calls++
 				return token, nil
-			})
+			}, pool.Options{Config: pool.Default})
 			err := db.Scan(context.Background(), xsql.Query{String: "SELECT 1"}, new(int))
 			if err == nil {
 				t.Fatal("malformed connection settings must fail")
@@ -170,7 +171,7 @@ func TestStaticPasswordNotInConfigError(t *testing.T) {
 		xpv2.CredentialsSecretPortKey:     []byte("5432"),
 		xpv2.CredentialsSecretUserKey:     []byte("user"),
 		xpv2.CredentialsSecretPasswordKey: []byte(password),
-	}, "postgres", "verify-full")
+	}, "postgres", "verify-full", pool.Options{Config: pool.Default})
 	err := db.Scan(context.Background(), xsql.Query{String: "SELECT 1"}, new(int))
 	if err == nil || strings.Contains(err.Error(), password) {
 		t.Fatalf("expected a connection error without the password, got %v", err)
@@ -210,7 +211,7 @@ func TestPasswordProviderConstructorDoesNotRetainStoredPassword(t *testing.T) {
 	}
 	calls := 0
 	password := func(context.Context) (string, error) { calls++; return "fresh-token", nil }
-	dynamic := newPostgresDB(creds, "postgres", "verify-full", password)
+	dynamic := newPostgresDB(creds, "postgres", "verify-full", password, pool.Options{Config: pool.Default})
 	if strings.Contains(dynamic.dsn, stored) {
 		t.Fatal("dynamic connection retained the stored password in its DSN")
 	}
@@ -224,7 +225,7 @@ func TestPasswordProviderConstructorDoesNotRetainStoredPassword(t *testing.T) {
 	if calls != 0 || dynamic.passwordProvider == nil {
 		t.Fatal("constructor changed when passwords are generated")
 	}
-	static := newPostgresDB(creds, "postgres", "verify-full", nil)
+	static := newPostgresDB(creds, "postgres", "verify-full", nil, pool.Options{Config: pool.Default})
 	cfg, err = pq.NewConfig(static.dsn)
 	if err != nil || cfg.Password != stored {
 		t.Fatalf("static password behavior changed: %v", err)
@@ -245,7 +246,7 @@ func TestDSNParseErrorOmitsPassword(t *testing.T) {
 		xpv2.CredentialsSecretPortKey:     []byte("5432"),
 		xpv2.CredentialsSecretUserKey:     []byte("admin"),
 		xpv2.CredentialsSecretPasswordKey: []byte(password),
-	}, "postgres", "require")
+	}, "postgres", "require", pool.Options{Config: pool.Default})
 	q := xsql.Query{String: "SELECT 1"}
 
 	cases := map[string]func(ctx context.Context) error{

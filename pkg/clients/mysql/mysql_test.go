@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	driverMySQL "github.com/go-sql-driver/mysql"
+
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 )
 
 func TestDSNURLEscaping(t *testing.T) {
@@ -92,7 +94,7 @@ func TestEnsureTLS(t *testing.T) {
 }
 
 func TestPasswordAuthenticationTLSDefaultUnchanged(t *testing.T) {
-	db := New(map[string][]byte{}, nil, nil, false).(mySQLDB)
+	db := New(map[string][]byte{}, nil, nil, false, pool.Options{Config: pool.Default}).(mySQLDB)
 	if db.tls != "preferred" {
 		t.Fatalf("non-IAM default changed to %q", db.tls)
 	}

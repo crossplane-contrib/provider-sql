@@ -24,6 +24,7 @@ import (
 	"github.com/crossplane-contrib/provider-sql/apis/cluster/postgresql/v1alpha1"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/awsiam"
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/postgresql"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 	postgresqltls "github.com/crossplane-contrib/provider-sql/pkg/controller/postgresql/tls"
@@ -54,4 +55,13 @@ func Configure(ctx context.Context, kube client.Client, pc *v1alpha1.ProviderCon
 		return "", nil, fmt.Errorf("cannot configure PostgreSQL TLS: %w", err)
 	}
 	return mode, password, nil
+}
+
+// PoolOptions selects and tunes the shared connection pool for pc.
+func PoolOptions(pc *v1alpha1.ProviderConfig, secretData map[string][]byte) pool.Options {
+	opts := pool.Options{Config: pc.Spec.ConnectionPool.ToPoolConfig()}
+	if pc.Spec.Credentials.Source == v1alpha1.CredentialsSourceAWSIAMAuth {
+		opts.Identity = awsiam.PoolIdentity(pc.Spec.Credentials.Region, secretData)
+	}
+	return opts
 }

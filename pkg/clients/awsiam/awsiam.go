@@ -67,6 +67,14 @@ func ResolveRegion(specRegion *string, creds map[string][]byte, cfgRegion string
 	return cfgRegion
 }
 
+// PoolIdentity names the region that NewTokenProvider signs tokens for, for the
+// key of the connection pool that uses the token provider. The region the AWS
+// SDK discovers from the environment is the same for the whole process, so it
+// is left out.
+func PoolIdentity(specRegion *string, creds map[string][]byte) string {
+	return "aws-iam\x00" + ResolveRegion(specRegion, creds, "")
+}
+
 type awsConfigCache struct {
 	mu      sync.Mutex
 	config  *aws.Config

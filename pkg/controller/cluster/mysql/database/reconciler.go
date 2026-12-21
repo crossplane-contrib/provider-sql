@@ -33,6 +33,7 @@ import (
 
 	"github.com/crossplane-contrib/provider-sql/apis/cluster/mysql/v1alpha1"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/mysql"
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 	"github.com/crossplane-contrib/provider-sql/pkg/controller/cluster/mysql/connect"
 	"github.com/crossplane-contrib/provider-sql/pkg/controller/setup"
@@ -77,7 +78,7 @@ func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
 type connector struct {
 	kube  client.Client
 	track func(ctx context.Context, mg resource.LegacyManaged) error
-	newDB func(creds map[string][]byte, tls *string, binlog *bool, cleartext bool, password xsql.PasswordProvider) xsql.DB
+	newDB func(creds map[string][]byte, tls *string, binlog *bool, cleartext bool, password xsql.PasswordProvider, poolOpts pool.Options) xsql.DB
 }
 
 var _ managed.TypedExternalConnector[*v1alpha1.Database] = &connector{}
@@ -112,7 +113,7 @@ func (c *connector) Connect(ctx context.Context, mg *v1alpha1.Database) (managed
 		return nil, err
 	}
 
-	return &external{db: c.newDB(secretData, tlsName, mg.Spec.ForProvider.BinLog, cleartext, password)}, nil
+	return &external{db: c.newDB(secretData, tlsName, mg.Spec.ForProvider.BinLog, cleartext, password, connect.PoolOptions(pc, secretData))}, nil
 }
 
 type external struct{ db xsql.DB }

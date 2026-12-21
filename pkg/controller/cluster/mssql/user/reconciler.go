@@ -36,6 +36,7 @@ import (
 
 	"github.com/crossplane-contrib/provider-sql/apis/cluster/mssql/v1alpha1"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/mssql"
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 	"github.com/crossplane-contrib/provider-sql/pkg/controller/setup"
 )
@@ -87,7 +88,7 @@ func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
 type connector struct {
 	kube      client.Client
 	track     func(ctx context.Context, mg resource.LegacyManaged) error
-	newClient func(creds map[string][]byte, database string) xsql.DB
+	newClient func(creds map[string][]byte, database string, poolOpts pool.Options) xsql.DB
 }
 
 var _ managed.TypedExternalConnector[*v1alpha1.User] = &connector{}
@@ -118,10 +119,10 @@ func (c *connector) Connect(ctx context.Context, mg *v1alpha1.User) (managed.Typ
 	}
 
 	secretData := xsql.RemapCredentialKeys(s.Data, pc.Spec.Credentials.SecretKeyMapping.ToMap())
-	userDB := c.newClient(secretData, ptr.Deref(mg.Spec.ForProvider.Database, ""))
+	userDB := c.newClient(secretData, ptr.Deref(mg.Spec.ForProvider.Database, ""), pool.Options{Config: pc.Spec.ConnectionPool.ToPoolConfig()})
 	loginDB := userDB
 	if mg.Spec.ForProvider.LoginDatabase != nil {
-		loginDB = c.newClient(secretData, ptr.Deref(mg.Spec.ForProvider.LoginDatabase, ""))
+		loginDB = c.newClient(secretData, ptr.Deref(mg.Spec.ForProvider.LoginDatabase, ""), pool.Options{Config: pc.Spec.ConnectionPool.ToPoolConfig()})
 	}
 
 	return &external{

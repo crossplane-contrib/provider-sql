@@ -28,6 +28,20 @@ type DB interface {
 	GetServerVersion(ctx context.Context) (int, error)
 }
 
+// A DatabaseCloser closes the pooled connections a client keeps to a database.
+type DatabaseCloser interface {
+	CloseDatabase(database string)
+}
+
+// CloseDatabase closes the pooled connections to database on db's server, if
+// db pools its connections. Call it before dropping the database, which the
+// server refuses while connections to it are open.
+func CloseDatabase(db DB, database string) {
+	if c, ok := db.(DatabaseCloser); ok {
+		c.CloseDatabase(database)
+	}
+}
+
 // ParseVersion parses a database version string into an integer
 // encoded as major*10000 + minor*100 + patch.
 // Suffixes after '-' are stripped (e.g. "8.0.35-ubuntu" → 80035).
