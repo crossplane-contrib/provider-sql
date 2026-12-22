@@ -21,6 +21,7 @@ import (
 	"database/sql"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/crossplane-contrib/provider-sql/apis/namespaced/mssql/v1alpha1"
@@ -1051,5 +1052,35 @@ func TestDelete(t *testing.T) {
 				t.Errorf("\n%s\ne.Delete(...): -want error, +got error:\n%s\n", tc.reason, diff)
 			}
 		})
+	}
+}
+
+func TestKillLoginSessionsSingleConnection(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close() //nolint:errcheck
+	// The pool may hold a single connection, so a KILL sent while the session
+	// list is still being read would wait for itself.
+	db.SetMaxOpenConns(1)
+	mock.ExpectQuery("SELECT session_id").WillReturnRows(sqlmock.NewRows([]string{"session_id"}).AddRow(51).AddRow(52))
+	mock.ExpectExec("KILL 51").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("KILL 52").WillReturnResult(sqlmock.NewResult(0, 0))
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	e := external{userDB: &mockDB{
+		MockQuery: func(ctx context.Context, q xsql.Query) (*sql.Rows, error) { return db.QueryContext(ctx, q.String) },
+		MockExec: func(ctx context.Context, q xsql.Query) error {
+			_, err := db.ExecContext(ctx, q.String)
+			return err
+		},
+	}}
+	if err := e.killLoginSessions(ctx, "login"); err != nil {
+		t.Errorf("killLoginSessions(...): %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Error(err)
 	}
 }
