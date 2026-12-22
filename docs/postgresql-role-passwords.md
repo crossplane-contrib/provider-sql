@@ -65,7 +65,7 @@ Runnable manifests covering both modes: [cluster-scoped](../examples/cluster/pos
 
 Set `spec.forProvider.passwordRotationTrigger` to a timestamp later than `status.atProvider.lastPasswordChange`. Once that time has passed, the next reconcile generates a new password, applies it to the role in the database, writes it to the connection secret, and updates `lastPasswordChange` to the current time. Because `lastPasswordChange` is then later than the trigger, each trigger value rotates the password once. To rotate again later, move the trigger to a newer timestamp; a trigger equal to or older than `lastPasswordChange` does nothing.
 
-A timestamp in the future schedules the rotation: nothing happens until that time, then the password rotates once. The provider does not wake up at the trigger time, so the rotation happens on the first reconcile after it - at most one poll interval late (the provider's `--poll` flag, 10 minutes by default).
+A timestamp in the future schedules the rotation: nothing happens until that time, then the password rotates once. The provider does not wake up at the trigger time, so the rotation happens on the first reconcile after it - at most one poll interval plus jitter late (the provider's `--poll` and `--poll-jitter-percentage` flags, 10 minutes and 10% by default).
 
 ```yaml
 apiVersion: postgresql.sql.crossplane.io/v1alpha1
