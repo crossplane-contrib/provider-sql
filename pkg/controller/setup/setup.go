@@ -18,6 +18,7 @@ package setup
 
 import (
 	"fmt"
+	"time"
 
 	xpcontroller "github.com/crossplane/crossplane-runtime/v2/pkg/controller"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/event"
@@ -27,8 +28,10 @@ import (
 	"github.com/crossplane/crossplane-runtime/v2/pkg/statemetrics"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/crossplane-contrib/provider-sql/pkg/controller/secretwatch"
 )
@@ -82,12 +85,15 @@ func Setup(mgr ctrl.Manager, o xpcontroller.Options, cfg ControllerConfig) error
 		return fmt.Errorf("cannot setup %s controller: %w", cfg.GVK.Kind, err)
 	}
 
-	// ForControllerRuntime caps the per-item backoff at 60s;
-	// without a RateLimiter, controller-runtime defaults to client-go's 1000s cap.
+	co := o.ForControllerRuntime()
+	// Each retry of a failing MR can be a failed DB login. The crossplane-runtime default retries every 60s,
+	// so 200 MRs with a bad password make 200 login attempts a minute; a 5m cap brings that down to 40 (see #529).
+	// The tradeoff is that an MR can take up to 5m to retry after its cause is fixed.
+	co.RateLimiter = workqueue.NewTypedItemExponentialFailureRateLimiter[reconcile.Request](time.Second, 5*time.Minute)
 	b := ctrl.NewControllerManagedBy(mgr).
 		Named(name).
 		For(cfg.Resource).
-		WithOptions(o.ForControllerRuntime())
+		WithOptions(co)
 	if cfg.SecretRef != nil {
 		// Registered in the gate callback since the CRD may only appear after start;
 		// client-go indexes the items an informer already holds when an indexer is added late.
