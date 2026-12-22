@@ -52,6 +52,15 @@ type ConnectionPool struct {
 	// +kubebuilder:validation:Minimum=0
 	MaxIdleConnectionsPerDatabase *int `json:"maxIdleConnectionsPerDatabase,omitempty"`
 
+	// MaxOpenConnectionsPerServer is the maximum number of connections the
+	// provider may have open to the server, idle ones included, before it opens
+	// another for this configuration. It counts connections to all databases,
+	// from every ProviderConfig with the same endpoint and port. 0 means
+	// unlimited. Defaults to 0.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	MaxOpenConnectionsPerServer *int `json:"maxOpenConnectionsPerServer,omitempty"`
+
 	// MaxConnLifetime is the maximum amount of time a connection may be
 	// reused, as a Go duration string (e.g. "1h", "30m"). Defaults to 1h.
 	// +optional
@@ -70,7 +79,11 @@ func (p *ConnectionPool) ToPoolConfig() pool.Config {
 	if p == nil {
 		return pool.Default
 	}
-	return pool.WithDefaults(p.MaxOpenConnectionsPerDatabase, p.MaxIdleConnectionsPerDatabase, p.MaxConnLifetime, p.MaxConnIdleTime)
+	c := pool.WithDefaults(p.MaxOpenConnectionsPerDatabase, p.MaxIdleConnectionsPerDatabase, p.MaxConnLifetime, p.MaxConnIdleTime)
+	if p.MaxOpenConnectionsPerServer != nil {
+		c.MaxOpenConnsPerServer = *p.MaxOpenConnectionsPerServer
+	}
+	return c
 }
 
 const (

@@ -14,5 +14,6 @@ spec:
   connectionPool:
     maxOpenConnectionsPerDatabase: 10
     maxIdleConnectionsPerDatabase: 2
+    maxOpenConnectionsPerServer: 0
     maxConnLifetime: 1h
     maxConnIdleTime: 1m

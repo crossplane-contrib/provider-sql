@@ -20,9 +20,12 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
+	"time"
 
+	mssqldb "github.com/microsoft/go-mssqldb"
 	"github.com/pkg/errors"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/reconciler/managed"
@@ -82,7 +85,13 @@ func New(creds map[string][]byte, database string, poolOpts pool.Options) xsql.D
 // settings. It is owned by the pool cache and must not be closed.
 func (c mssqlDB) db() (*sql.DB, error) {
 	return pool.Get(driverName+"\x00"+c.dsn, c.target(c.database), c.pool.Config, func() (*sql.DB, error) {
-		return sql.Open(driverName, c.dsn)
+		connector, err := mssqldb.NewConnector(c.dsn)
+		if err != nil {
+			return nil, err
+		}
+		// The driver's own dialer uses the same keep-alive interval.
+		connector.Dialer = pool.Dialer{Dialer: net.Dialer{KeepAlive: 30 * time.Second}}
+		return sql.OpenDB(pool.LimitConnector(c.target("").Server, c.pool.Config.MaxOpenConnsPerServer, connector)), nil
 	})
 }
 

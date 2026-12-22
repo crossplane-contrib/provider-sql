@@ -39,13 +39,15 @@ spec:
 |-------|---------|---------|
 | `maxOpenConnectionsPerDatabase` | `10` | Maximum open connections to each database. `0` means unlimited. |
 | `maxIdleConnectionsPerDatabase` | `2` | Maximum idle connections retained for each database. |
+| `maxOpenConnectionsPerServer` | `0` | Maximum open connections to the server, across all its databases. `0` means unlimited. |
 | `maxConnLifetime` | `1h` | Maximum time a connection may be reused before being closed. Go duration string (e.g. `30m`, `1h`). |
 | `maxConnIdleTime` | `1m` | Maximum time a connection may sit idle before being closed. Go duration string. |
 
-On MySQL the first two are called `maxOpenConnections` and `maxIdleConnections`:
-MySQL connections are not tied to a database, so there is one pool per server.
+On MySQL the first two are called `maxOpenConnections` and `maxIdleConnections`,
+and there is no `maxOpenConnectionsPerServer`: MySQL connections are not tied to
+a database, so there is one pool per server.
 
-These map directly to the Go `database/sql` pool knobs
+Except for `maxOpenConnectionsPerServer`, these map directly to the Go `database/sql` pool knobs
 (`SetMaxOpenConns`, `SetMaxIdleConns`, `SetConnMaxLifetime`,
 `SetConnMaxIdleTime`).
 
@@ -67,6 +69,13 @@ Full examples for every driver and scope:
   database, so the provider can hold up to `maxIdleConnectionsPerDatabase` idle
   connections for each database it manages. ProviderConfigs with different
   credentials or pool settings do not share pools, so each has its own limits.
+- **Limit per server.** `maxOpenConnectionsPerServer` counts all connections the
+  provider has open to the same endpoint and port, idle ones included, whichever
+  database or ProviderConfig they belong to. At the limit, the provider first
+  closes idle connections in the least recently used pool. If all are in use, it
+  waits up to 10 seconds, after which the reconcile fails and is retried. Each
+  ProviderConfig checks the total against its own limit, so set the same limit
+  on all that share a server. Two names for one server count as two servers.
 - **Credential rotation.** A password change produces a new pool; the old pool
   is closed and evicted after it goes unused (30 minutes), and its idle
   connections are reaped sooner by `maxConnIdleTime`.

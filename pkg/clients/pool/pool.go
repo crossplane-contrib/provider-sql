@@ -37,6 +37,9 @@ type Config struct {
 	MaxIdleConns    int
 	ConnMaxLifetime time.Duration
 	ConnMaxIdleTime time.Duration
+	// MaxOpenConnsPerServer limits the open connections to a server across all
+	// pools. Zero means unlimited. It takes effect in LimitConnector.
+	MaxOpenConnsPerServer int
 }
 
 // Default is the pool configuration used when a ProviderConfig does not specify
@@ -103,6 +106,7 @@ const idleTTL = 30 * time.Minute
 type entry struct {
 	db       *sql.DB
 	target   Target
+	maxIdle  int
 	lastUsed time.Time
 }
 
@@ -138,7 +142,7 @@ func Get(key string, target Target, cfg Config, open func() (*sql.DB, error)) (*
 		return nil, err
 	}
 	cfg.apply(db)
-	cache[key] = &entry{db: db, target: target, lastUsed: now()}
+	cache[key] = &entry{db: db, target: target, maxIdle: cfg.MaxIdleConns, lastUsed: now()}
 	return db, nil
 }
 

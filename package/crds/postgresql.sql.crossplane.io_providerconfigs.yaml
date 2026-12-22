@@ -79,6 +79,15 @@ spec:
                       to each database. 0 means unlimited. Defaults to 10.
                     minimum: 0
                     type: integer
+                  maxOpenConnectionsPerServer:
+                    description: |-
+                      MaxOpenConnectionsPerServer is the maximum number of connections the
+                      provider may have open to the server, idle ones included, before it opens
+                      another for this configuration. It counts connections to all databases,
+                      from every ProviderConfig with the same endpoint and port. 0 means
+                      unlimited. Defaults to 0.
+                    minimum: 0
+                    type: integer
                 type: object
               credentials:
                 description: Credentials required to authenticate to this provider.

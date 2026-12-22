@@ -27,6 +27,11 @@ func (in *ConnectionPool) DeepCopyInto(out *ConnectionPool) {
 		*out = new(int)
 		**out = **in
 	}
+	if in.MaxOpenConnectionsPerServer != nil {
+		in, out := &in.MaxOpenConnectionsPerServer, &out.MaxOpenConnectionsPerServer
+		*out = new(int)
+		**out = **in
+	}
 	if in.MaxConnLifetime != nil {
 		in, out := &in.MaxConnLifetime, &out.MaxConnLifetime
 		*out = new(v1.Duration)

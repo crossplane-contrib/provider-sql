@@ -108,21 +108,34 @@ func (c postgresDB) open() (*sql.DB, error) {
 		cfg.SSLRootCert = ""
 	}
 	if c.passwordProvider == nil {
-		connector, err := pq.NewConnectorConfig(cfg)
+		connector, err := newConnector(cfg)
 		if err != nil {
 			return nil, err
 		}
-		return sql.OpenDB(connector), nil
+		return sql.OpenDB(c.limit(connector)), nil
 	}
-	return sql.OpenDB(&xsql.PasswordConnector{
+	return sql.OpenDB(c.limit(&xsql.PasswordConnector{
 		Password:  c.passwordProvider,
 		SQLDriver: &pq.Driver{},
 		NewConnector: func(password string) (driver.Connector, error) {
 			next := cfg.Clone()
 			next.Password = password
-			return pq.NewConnectorConfig(next)
+			return newConnector(next)
 		},
-	}), nil
+	})), nil
+}
+
+func newConnector(cfg pq.Config) (driver.Connector, error) {
+	connector, err := pq.NewConnectorConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	connector.Dialer(pool.Dialer{})
+	return connector, nil
+}
+
+func (c postgresDB) limit(connector driver.Connector) driver.Connector {
+	return pool.LimitConnector(c.target("").Server, c.pool.Config.MaxOpenConnsPerServer, connector)
 }
 
 func connectionSSLMode(mode string) string {
