@@ -51,6 +51,44 @@ spec:
           spec:
             description: A ProviderConfigSpec defines the desired state of a ProviderConfig.
             properties:
+              connectionPool:
+                description: |-
+                  ConnectionPool tunes the connection pools used for connections
+                  established with this ProviderConfig.
+                properties:
+                  maxConnIdleTime:
+                    description: |-
+                      MaxConnIdleTime is the maximum amount of time a connection may remain
+                      idle before being closed, as a Go duration string (e.g. "10m").
+                      Defaults to 1m.
+                    type: string
+                  maxConnLifetime:
+                    description: |-
+                      MaxConnLifetime is the maximum amount of time a connection may be
+                      reused, as a Go duration string (e.g. "1h", "30m"). Defaults to 1h.
+                    type: string
+                  maxIdleConnectionsPerDatabase:
+                    description: |-
+                      MaxIdleConnectionsPerDatabase is the maximum number of idle connections
+                      retained for each database. Defaults to 2.
+                    minimum: 0
+                    type: integer
+                  maxOpenConnectionsPerDatabase:
+                    description: |-
+                      MaxOpenConnectionsPerDatabase is the maximum number of open connections
+                      to each database. 0 means unlimited. Defaults to 10.
+                    minimum: 0
+                    type: integer
+                  maxOpenConnectionsPerServer:
+                    description: |-
+                      MaxOpenConnectionsPerServer is the maximum number of connections the
+                      provider may have open to the server, idle ones included, before it opens
+                      another for this configuration. It counts connections to all databases,
+                      from every ProviderConfig with the same endpoint and port. 0 means
+                      unlimited. Defaults to 0.
+                    minimum: 0
+                    type: integer
+                type: object
               credentials:
                 description: Credentials required to authenticate to this provider.
                 properties:

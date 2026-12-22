@@ -42,6 +42,11 @@ type ClusterProviderConfigSpec struct {
 	// When set, sslMode must be verify-ca or verify-full.
 	// +optional
 	TLSConfig *ClusterTLSConfig `json:"tlsConfig,omitempty"`
+
+	// ConnectionPool tunes the connection pools used for connections
+	// established with this ClusterProviderConfig.
+	// +optional
+	ConnectionPool *ConnectionPool `json:"connectionPool,omitempty"`
 }
 
 // ClusterTLSConfig selects the CA bundle for a ClusterProviderConfig.

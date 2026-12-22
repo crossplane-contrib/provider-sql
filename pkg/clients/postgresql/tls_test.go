@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 	"github.com/lib/pq"
@@ -54,11 +55,13 @@ func TestIAMRequiresTLSWhenServerRefusesIt(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// Each subtest gets its own pool identity, so that it does not reuse a pool
+			// cached by an earlier subtest whose listener had the same port.
 			db := NewWithPasswordProvider(map[string][]byte{
 				xpv2.CredentialsSecretEndpointKey: []byte(host),
 				xpv2.CredentialsSecretPortKey:     []byte(port),
 				xpv2.CredentialsSecretUserKey:     []byte("user"),
-			}, "postgres", EnsureTLS(mode), func(context.Context) (string, error) { return "fresh-token", nil })
+			}, "postgres", EnsureTLS(mode), func(context.Context) (string, error) { return "fresh-token", nil }, pool.Options{Config: pool.Default, Identity: t.Name()})
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			err = db.Scan(ctx, xsql.Query{String: "SELECT 1"}, new(int))
@@ -275,7 +278,9 @@ func TestTLSSystemRoots(t *testing.T) {
 				mode = "pqgo-" + key
 			}
 			signed := 0
-			db := NewWithPasswordProvider(map[string][]byte{xpv2.CredentialsSecretEndpointKey: []byte(host), xpv2.CredentialsSecretPortKey: []byte(port), xpv2.CredentialsSecretUserKey: []byte("test")}, "postgres", mode, func(context.Context) (string, error) { signed++; return token, nil })
+			// Each subtest gets its own pool identity, so that it does not reuse a pool
+			// cached by an earlier subtest whose listener had the same port.
+			db := NewWithPasswordProvider(map[string][]byte{xpv2.CredentialsSecretEndpointKey: []byte(host), xpv2.CredentialsSecretPortKey: []byte(port), xpv2.CredentialsSecretUserKey: []byte("test")}, "postgres", mode, func(context.Context) (string, error) { signed++; return token, nil }, pool.Options{Config: pool.Default, Identity: t.Name()})
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			var value int

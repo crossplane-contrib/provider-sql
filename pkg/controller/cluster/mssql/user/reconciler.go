@@ -36,6 +36,7 @@ import (
 
 	"github.com/crossplane-contrib/provider-sql/apis/cluster/mssql/v1alpha1"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/mssql"
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 	"github.com/crossplane-contrib/provider-sql/pkg/controller/setup"
 )
@@ -87,7 +88,7 @@ func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
 type connector struct {
 	kube      client.Client
 	track     func(ctx context.Context, mg resource.LegacyManaged) error
-	newClient func(creds map[string][]byte, database string) xsql.DB
+	newClient func(creds map[string][]byte, database string, poolOpts pool.Options) xsql.DB
 }
 
 var _ managed.TypedExternalConnector[*v1alpha1.User] = &connector{}
@@ -118,10 +119,10 @@ func (c *connector) Connect(ctx context.Context, mg *v1alpha1.User) (managed.Typ
 	}
 
 	secretData := xsql.RemapCredentialKeys(s.Data, pc.Spec.Credentials.SecretKeyMapping.ToMap())
-	userDB := c.newClient(secretData, ptr.Deref(mg.Spec.ForProvider.Database, ""))
+	userDB := c.newClient(secretData, ptr.Deref(mg.Spec.ForProvider.Database, ""), pool.Options{Config: pc.Spec.ConnectionPool.ToPoolConfig()})
 	loginDB := userDB
 	if mg.Spec.ForProvider.LoginDatabase != nil {
-		loginDB = c.newClient(secretData, ptr.Deref(mg.Spec.ForProvider.LoginDatabase, ""))
+		loginDB = c.newClient(secretData, ptr.Deref(mg.Spec.ForProvider.LoginDatabase, ""), pool.Options{Config: pc.Spec.ConnectionPool.ToPoolConfig()})
 	}
 
 	return &external{
@@ -297,16 +298,26 @@ func (c *external) killLoginSessions(ctx context.Context, loginName string) erro
 	}
 	defer rows.Close() //nolint:errcheck
 
+	// Read all sessions before killing any: the rows hold a pooled connection
+	// until they are read to the end, and each KILL needs one too.
+	var sessionIDs []int
 	for rows.Next() {
 		var sessionID int
 		if err := rows.Scan(&sessionID); err != nil {
 			return errors.Wrap(err, errCannotGetLogins)
 		}
+		sessionIDs = append(sessionIDs, sessionID)
+	}
+	if err := rows.Err(); err != nil {
+		return errors.Wrap(err, errCannotGetLogins)
+	}
+
+	for _, sessionID := range sessionIDs {
 		if err := c.userDB.Exec(ctx, xsql.Query{String: fmt.Sprintf("KILL %d", sessionID)}); err != nil {
 			return errors.Wrapf(err, errCannotKillLoginSession, sessionID, loginName)
 		}
 	}
-	return rows.Err()
+	return nil
 }
 
 func (c *external) Delete(ctx context.Context, mg *v1alpha1.User) (managed.ExternalDelete, error) {

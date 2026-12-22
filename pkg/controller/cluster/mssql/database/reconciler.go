@@ -33,6 +33,7 @@ import (
 
 	clusterv1alpha1 "github.com/crossplane-contrib/provider-sql/apis/cluster/mssql/v1alpha1"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/mssql"
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 	"github.com/crossplane-contrib/provider-sql/pkg/controller/setup"
 )
@@ -78,7 +79,7 @@ func Setup(mgr ctrl.Manager, o xpcontroller.Options) error {
 type connector struct {
 	kube      client.Client
 	track     func(ctx context.Context, mg resource.LegacyManaged) error
-	newClient func(creds map[string][]byte, database string) xsql.DB
+	newClient func(creds map[string][]byte, database string, poolOpts pool.Options) xsql.DB
 }
 
 var _ managed.TypedExternalConnector[*clusterv1alpha1.Database] = &connector{}
@@ -109,7 +110,7 @@ func (c *connector) Connect(ctx context.Context, mg *clusterv1alpha1.Database) (
 	}
 
 	secretData := xsql.RemapCredentialKeys(s.Data, pc.Spec.Credentials.SecretKeyMapping.ToMap())
-	return &external{db: c.newClient(secretData, "")}, nil
+	return &external{db: c.newClient(secretData, "", pool.Options{Config: pc.Spec.ConnectionPool.ToPoolConfig()})}, nil
 }
 
 type external struct{ db xsql.DB }
@@ -155,6 +156,9 @@ func (c *external) Update(_ context.Context, _ *clusterv1alpha1.Database) (manag
 }
 
 func (c *external) Delete(ctx context.Context, mg *clusterv1alpha1.Database) (managed.ExternalDelete, error) {
+	// The server refuses to drop a database while connections to it are
+	// open, including the provider's own idle pooled ones.
+	xsql.CloseDatabase(c.db, meta.GetExternalName(mg))
 	err := c.db.Exec(ctx, xsql.Query{String: "DROP DATABASE IF EXISTS " + mssql.QuoteIdentifier(meta.GetExternalName(mg))})
 	return managed.ExternalDelete{}, errors.Wrap(err, errDropDB)
 }

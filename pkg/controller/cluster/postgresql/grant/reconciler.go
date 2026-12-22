@@ -36,6 +36,7 @@ import (
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 
 	"github.com/crossplane-contrib/provider-sql/apis/cluster/postgresql/v1alpha1"
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/postgresql"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 	"github.com/crossplane-contrib/provider-sql/pkg/controller/cluster/postgresql/connect"
@@ -78,7 +79,7 @@ type connector struct {
 	kube  client.Client
 	log   logging.Logger
 	track func(ctx context.Context, mg resource.LegacyManaged) error
-	newDB func(creds map[string][]byte, database string, sslmode string, password xsql.PasswordProvider) xsql.DB
+	newDB func(creds map[string][]byte, database string, sslmode string, password xsql.PasswordProvider, poolOpts pool.Options) xsql.DB
 }
 
 type external struct {
@@ -132,7 +133,7 @@ func (c *connector) Connect(ctx context.Context, mg *v1alpha1.Grant) (managed.Ty
 	}
 
 	database := connectDatabase(mg.Spec.ForProvider, pc.Spec.DefaultDatabase)
-	xdb := c.newDB(secretData, database, sslMode, password)
+	xdb := c.newDB(secretData, database, sslMode, password, connect.PoolOptions(pc, secretData))
 
 	// A server that cannot report its version is not a reason to fail: only
 	// table grants are version dependent, and ExpandPrivilegesWithVersion

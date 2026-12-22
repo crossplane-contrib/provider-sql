@@ -2,6 +2,9 @@ package xsql
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strconv"
@@ -26,6 +29,34 @@ type DB interface {
 	Query(ctx context.Context, q Query) (*sql.Rows, error)
 	GetConnectionDetails(username, password string) managed.ConnectionDetails
 	GetServerVersion(ctx context.Context) (int, error)
+}
+
+// A DatabaseCloser closes the pooled connections a client keeps to a database.
+type DatabaseCloser interface {
+	CloseDatabase(database string)
+}
+
+// CloseDatabase closes the pooled connections to database on db's server, if
+// db pools its connections. Call it before dropping the database, which the
+// server refuses while connections to it are open.
+func CloseDatabase(db DB, database string) {
+	if c, ok := db.(DatabaseCloser); ok {
+		c.CloseDatabase(database)
+	}
+}
+
+// Fingerprint returns a digest of the certificate data a TLS configuration was
+// built from. A client that selects a registered TLS configuration by name adds
+// its fingerprint to the connection pool key, so that connections verified
+// with replaced certificates are not reused.
+func Fingerprint(material ...[]byte) string {
+	h := sha256.New()
+	for _, m := range material {
+		// Prefix each part with its length, so that parts cannot run together.
+		_ = binary.Write(h, binary.BigEndian, uint64(len(m)))
+		h.Write(m)
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // ParseVersion parses a database version string into an integer

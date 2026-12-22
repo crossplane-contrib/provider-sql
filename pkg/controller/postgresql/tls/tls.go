@@ -24,7 +24,6 @@ import (
 	"sync"
 
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
-	"github.com/lib/pq"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -86,7 +85,7 @@ func (r *tlsRegistry) active(identity string) bool {
 // forget is called while holding the registry lock.
 func (r *tlsRegistry) forget(identity string) {
 	if old, ok := r.entries[identity]; ok {
-		_ = pq.RegisterTLSConfig(old.name, nil)
+		_ = postgresql.RegisterTLSConfig(old.name, nil)
 		delete(r.entries, identity)
 		r.track(identity, -1)
 	}
@@ -144,7 +143,7 @@ func (r *tlsRegistry) register(ctx context.Context, kube client.Client, identity
 	// Keep a stable registration per configuration, mode and endpoint. Replacing
 	// it refreshes this configuration's CA without changing another config's trust.
 	name := fmt.Sprintf("provider-sql-postgresql-%x", sha256.Sum256([]byte(identity+"\x00"+mode+"\x00"+endpoint+"\x00"+ref.Namespace+"\x00"+ref.Name+"\x00"+ref.Key)))
-	if err := pq.RegisterTLSConfig(name, config); err != nil {
+	if err := postgresql.RegisterTLSConfig(name, config, ca); err != nil {
 		return "", fmt.Errorf("cannot register PostgreSQL TLS configuration: %w", err)
 	}
 	if previous, ok := r.entries[identity]; !ok {
@@ -153,7 +152,7 @@ func (r *tlsRegistry) register(ctx context.Context, kube client.Client, identity
 		// Retire the old registration immediately. A reconcile holding its name may
 		// fail to open its next connection and retry; established connections stay
 		// open. Updating the CA contents keeps the same name and avoids this case.
-		_ = pq.RegisterTLSConfig(previous.name, nil)
+		_ = postgresql.RegisterTLSConfig(previous.name, nil)
 	}
 	r.generation++
 	r.entries[identity] = registration{name: name, generation: r.generation}

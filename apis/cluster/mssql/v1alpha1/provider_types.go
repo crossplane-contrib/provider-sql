@@ -20,12 +20,70 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
+
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 )
 
 // A ProviderConfigSpec defines the desired state of a ProviderConfig.
 type ProviderConfigSpec struct {
 	// Credentials required to authenticate to this provider.
 	Credentials ProviderCredentials `json:"credentials"`
+
+	// ConnectionPool tunes the connection pools used for connections
+	// established with this ProviderConfig.
+	// +optional
+	ConnectionPool *ConnectionPool `json:"connectionPool,omitempty"`
+}
+
+// ConnectionPool tunes the connection pools the provider keeps for connections
+// established with this configuration. Managed resources that connect to the
+// same database with the same settings share a pool, and these limits apply
+// to each pool.
+type ConnectionPool struct {
+	// MaxOpenConnectionsPerDatabase is the maximum number of open connections
+	// to each database. 0 means unlimited. Defaults to 10.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	MaxOpenConnectionsPerDatabase *int `json:"maxOpenConnectionsPerDatabase,omitempty"`
+
+	// MaxIdleConnectionsPerDatabase is the maximum number of idle connections
+	// retained for each database. Defaults to 2.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	MaxIdleConnectionsPerDatabase *int `json:"maxIdleConnectionsPerDatabase,omitempty"`
+
+	// MaxOpenConnectionsPerServer is the maximum number of connections the
+	// provider may have open to the server, idle ones included, before it opens
+	// another for this configuration. It counts connections to all databases,
+	// from every ProviderConfig with the same endpoint and port. 0 means
+	// unlimited. Defaults to 0.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	MaxOpenConnectionsPerServer *int `json:"maxOpenConnectionsPerServer,omitempty"`
+
+	// MaxConnLifetime is the maximum amount of time a connection may be
+	// reused, as a Go duration string (e.g. "1h", "30m"). Defaults to 1h.
+	// +optional
+	MaxConnLifetime *metav1.Duration `json:"maxConnLifetime,omitempty"`
+
+	// MaxConnIdleTime is the maximum amount of time a connection may remain
+	// idle before being closed, as a Go duration string (e.g. "10m").
+	// Defaults to 1m.
+	// +optional
+	MaxConnIdleTime *metav1.Duration `json:"maxConnIdleTime,omitempty"`
+}
+
+// ToPoolConfig converts the API ConnectionPool to a pool.Config, applying
+// defaults for any unset field and for a nil receiver.
+func (p *ConnectionPool) ToPoolConfig() pool.Config {
+	if p == nil {
+		return pool.Default
+	}
+	c := pool.WithDefaults(p.MaxOpenConnectionsPerDatabase, p.MaxIdleConnectionsPerDatabase, p.MaxConnLifetime, p.MaxConnIdleTime)
+	if p.MaxOpenConnectionsPerServer != nil {
+		c.MaxOpenConnsPerServer = *p.MaxOpenConnectionsPerServer
+	}
+	return c
 }
 
 const (

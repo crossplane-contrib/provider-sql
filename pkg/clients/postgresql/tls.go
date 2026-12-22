@@ -20,9 +20,47 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"strings"
+	"sync"
+
+	"github.com/lib/pq"
 
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 )
+
+// tlsFingerprints maps the name of each TLS configuration registered with
+// RegisterTLSConfig to the fingerprint of the certificate data it was built
+// from.
+var tlsFingerprints sync.Map
+
+// RegisterTLSConfig registers cfg with lib/pq under name, for use with
+// sslmode=pqgo-<name>, or removes the registration when cfg is nil. material
+// is the certificate data cfg was built from. Clients that select the
+// configuration use a separate connection pool for each version of material,
+// so that a replaced CA takes effect on their next query.
+func RegisterTLSConfig(name string, cfg *tls.Config, material ...[]byte) error {
+	if cfg == nil {
+		tlsFingerprints.Delete(name)
+		return pq.RegisterTLSConfig(name, nil)
+	}
+	if err := pq.RegisterTLSConfig(name, cfg); err != nil {
+		return err
+	}
+	tlsFingerprints.Store(name, xsql.Fingerprint(material...))
+	return nil
+}
+
+// tlsFingerprint returns the fingerprint of the TLS configuration sslmode
+// selects, or "" if it selects none registered with RegisterTLSConfig.
+func tlsFingerprint(sslmode string) string {
+	name, ok := strings.CutPrefix(sslmode, "pqgo-")
+	if !ok {
+		return ""
+	}
+	fp, _ := tlsFingerprints.Load(name)
+	s, _ := fp.(string)
+	return s
+}
 
 // TLSConfig builds server verification using only the selected CA bundle.
 // verify-full checks both the certificate chain and the endpoint hostname.

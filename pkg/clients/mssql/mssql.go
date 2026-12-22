@@ -20,14 +20,18 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
+	"time"
 
+	mssqldb "github.com/microsoft/go-mssqldb"
 	"github.com/pkg/errors"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/reconciler/managed"
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 )
 
@@ -41,10 +45,14 @@ type mssqlDB struct {
 	dsn      string
 	endpoint string
 	port     string
+	host     string
+	database string
+	pool     pool.Options
 }
 
-// New returns a new mssql database client.
-func New(creds map[string][]byte, database string) xsql.DB {
+// New returns a new mssql database client. The pool options select and tune
+// the shared connection pool used for all queries issued by this client.
+func New(creds map[string][]byte, database string, poolOpts pool.Options) xsql.DB {
 	endpoint := string(creds[xpv2.CredentialsSecretEndpointKey])
 	port := string(creds[xpv2.CredentialsSecretPortKey])
 
@@ -67,7 +75,34 @@ func New(creds map[string][]byte, database string) xsql.DB {
 		dsn:      u.String(),
 		endpoint: endpoint,
 		port:     port,
+		host:     host,
+		database: database,
+		pool:     poolOpts,
 	}
+}
+
+// db returns the shared connection pool for this client's connection
+// settings. It is owned by the pool cache and must not be closed.
+func (c mssqlDB) db() (*sql.DB, error) {
+	return pool.Get(driverName+"\x00"+c.dsn, c.target(c.database), c.pool.Config, func() (*sql.DB, error) {
+		connector, err := mssqldb.NewConnector(c.dsn)
+		if err != nil {
+			return nil, err
+		}
+		// The driver's own dialer uses the same keep-alive interval.
+		connector.Dialer = pool.Dialer{Dialer: net.Dialer{KeepAlive: 30 * time.Second}}
+		return sql.OpenDB(pool.LimitConnector(c.target("").Server, c.pool.Config.MaxOpenConnsPerServer, connector)), nil
+	})
+}
+
+func (c mssqlDB) target(database string) pool.Target {
+	return pool.Target{Server: driverName + "\x00" + c.host, Database: database}
+}
+
+// CloseDatabase closes the pooled connections to database on this client's
+// server, so that it can be dropped.
+func (c mssqlDB) CloseDatabase(database string) {
+	pool.CloseDatabase(c.target(database))
 }
 
 // ExecTx is unsupported in mssql.
@@ -77,11 +112,10 @@ func (c mssqlDB) ExecTx(_ context.Context, _ []xsql.Query) error {
 
 // Exec the supplied query.
 func (c mssqlDB) Exec(ctx context.Context, q xsql.Query) error {
-	d, err := sql.Open(driverName, c.dsn)
+	d, err := c.db()
 	if err != nil {
 		return err
 	}
-	defer d.Close() //nolint:errcheck
 
 	_, err = d.ExecContext(ctx, q.String, q.Parameters...)
 	return err
@@ -89,22 +123,20 @@ func (c mssqlDB) Exec(ctx context.Context, q xsql.Query) error {
 
 // Query the supplied query.
 func (c mssqlDB) Query(ctx context.Context, q xsql.Query) (*sql.Rows, error) {
-	d, err := sql.Open(driverName, c.dsn)
+	d, err := c.db()
 	if err != nil {
 		return nil, err
 	}
-	defer d.Close() //nolint:errcheck
 
 	return d.QueryContext(ctx, q.String, q.Parameters...)
 }
 
 // Scan the results of the supplied query into the supplied destination.
 func (c mssqlDB) Scan(ctx context.Context, q xsql.Query, dest ...interface{}) error {
-	db, err := sql.Open(driverName, c.dsn)
+	db, err := c.db()
 	if err != nil {
 		return err
 	}
-	defer db.Close() //nolint:errcheck
 
 	return db.QueryRowContext(ctx, q.String, q.Parameters...).Scan(dest...)
 }
@@ -123,11 +155,10 @@ func (c mssqlDB) GetConnectionDetails(username, password string) managed.Connect
 // For example, SQL Server 2022 (16.0.1125) returns 160000 (major*10000 + minor*100).
 // Build number is ignored as it exceeds the encoding range.
 func (c mssqlDB) GetServerVersion(ctx context.Context) (int, error) {
-	db, err := sql.Open(driverName, c.dsn)
+	db, err := c.db()
 	if err != nil {
 		return 0, err
 	}
-	defer db.Close() //nolint:errcheck
 
 	var version string
 	if err := db.QueryRowContext(ctx, "SELECT SERVERPROPERTY('ProductVersion')").Scan(&version); err != nil {

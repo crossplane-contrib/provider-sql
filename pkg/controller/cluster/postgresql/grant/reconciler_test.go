@@ -43,6 +43,7 @@ import (
 	"github.com/crossplane/crossplane-runtime/v2/pkg/test"
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 )
 
@@ -89,7 +90,7 @@ func TestConnect(t *testing.T) {
 	type fields struct {
 		kube  client.Client
 		track func(context.Context, resource.LegacyManaged) error
-		newDB func(creds map[string][]byte, database string, sslmode string, _ xsql.PasswordProvider) xsql.DB
+		newDB func(creds map[string][]byte, database string, sslmode string, _ xsql.PasswordProvider, _ pool.Options) xsql.DB
 	}
 
 	type args struct {
@@ -218,7 +219,7 @@ func TestConnectSession(t *testing.T) {
 				})},
 				log:   logging.NewNopLogger(),
 				track: func(context.Context, resource.LegacyManaged) error { return nil },
-				newDB: func(_ map[string][]byte, database string, _ string, _ xsql.PasswordProvider) xsql.DB {
+				newDB: func(_ map[string][]byte, database string, _ string, _ xsql.PasswordProvider, _ pool.Options) xsql.DB {
 					dialed = database
 					return mockDB{}
 				},
