@@ -18,29 +18,32 @@ optional; any field you omit (or omitting `connectionPool` entirely) uses the
 default.
 
 ```yaml
-apiVersion: mysql.sql.crossplane.io/v1alpha1
+apiVersion: postgresql.sql.crossplane.io/v1alpha1
 kind: ProviderConfig
 metadata:
   name: default
 spec:
   credentials:
-    source: MySQLConnectionSecret
+    source: PostgreSQLConnectionSecret
     connectionSecretRef:
       namespace: default
       name: db-conn
   connectionPool:
-    maxOpenConnections: 10
-    maxIdleConnections: 2
+    maxOpenConnectionsPerDatabase: 10
+    maxIdleConnectionsPerDatabase: 2
     maxConnLifetime: 1h
     maxConnIdleTime: 1m
 ```
 
 | Field | Default | Meaning |
 |-------|---------|---------|
-| `maxOpenConnections` | `10` | Maximum open connections in a pool. `0` means unlimited. |
-| `maxIdleConnections` | `2` | Maximum idle connections retained in a pool. |
+| `maxOpenConnectionsPerDatabase` | `10` | Maximum open connections to each database. `0` means unlimited. |
+| `maxIdleConnectionsPerDatabase` | `2` | Maximum idle connections retained for each database. |
 | `maxConnLifetime` | `1h` | Maximum time a connection may be reused before being closed. Go duration string (e.g. `30m`, `1h`). |
 | `maxConnIdleTime` | `1m` | Maximum time a connection may sit idle before being closed. Go duration string. |
+
+On MySQL the first two are called `maxOpenConnections` and `maxIdleConnections`:
+MySQL connections are not tied to a database, so there is one pool per server.
 
 These map directly to the Go `database/sql` pool knobs
 (`SetMaxOpenConns`, `SetMaxIdleConns`, `SetConnMaxLifetime`,
@@ -59,11 +62,11 @@ Full examples for every driver and scope:
 
 - **One pool per database and settings.** Resources share a pool when they
   connect to the same server and database with the same credentials, TLS
-  configuration and pool settings. The limits apply to each pool, not to the
-  server: PostgreSQL and MSSQL resources that target a specific database, such
-  as a `Grant` or `Schema`, use a pool for that database, so the provider can
-  hold up to `maxIdleConnections` idle connections for each database it
-  manages.
+  configuration and pool settings. PostgreSQL and MSSQL resources that target a
+  specific database, such as a `Grant` or `Schema`, use a pool for that
+  database, so the provider can hold up to `maxIdleConnectionsPerDatabase` idle
+  connections for each database it manages. ProviderConfigs with different
+  credentials or pool settings do not share pools, so each has its own limits.
 - **Credential rotation.** A password change produces a new pool; the old pool
   is closed and evicted after it goes unused (30 minutes), and its idle
   connections are reaped sooner by `maxConnIdleTime`.
@@ -78,5 +81,6 @@ Full examples for every driver and scope:
   to a database before it drops it.
 - **Sizing.** Each controller reconciles up to `--max-reconcile-rate` (default
   `10`) resources concurrently. If you run many resources against one database,
-  keep `maxOpenConnections` high enough that reconciles are not serialized
-  waiting for a free connection, but within the server's own connection limit.
+  keep `maxOpenConnectionsPerDatabase` high enough that reconciles are not
+  serialized waiting for a free connection, but within the server's own
+  connection limit.

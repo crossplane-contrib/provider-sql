@@ -56,17 +56,17 @@ type ProviderConfigSpec struct {
 // same database with the same settings share a pool, and these limits apply
 // to each pool.
 type ConnectionPool struct {
-	// MaxOpenConnections is the maximum number of open connections in a pool.
-	// 0 means unlimited. Defaults to 10.
+	// MaxOpenConnectionsPerDatabase is the maximum number of open connections
+	// to each database. 0 means unlimited. Defaults to 10.
 	// +optional
 	// +kubebuilder:validation:Minimum=0
-	MaxOpenConnections *int `json:"maxOpenConnections,omitempty"`
+	MaxOpenConnectionsPerDatabase *int `json:"maxOpenConnectionsPerDatabase,omitempty"`
 
-	// MaxIdleConnections is the maximum number of idle connections retained
-	// in a pool. Defaults to 2.
+	// MaxIdleConnectionsPerDatabase is the maximum number of idle connections
+	// retained for each database. Defaults to 2.
 	// +optional
 	// +kubebuilder:validation:Minimum=0
-	MaxIdleConnections *int `json:"maxIdleConnections,omitempty"`
+	MaxIdleConnectionsPerDatabase *int `json:"maxIdleConnectionsPerDatabase,omitempty"`
 
 	// MaxConnLifetime is the maximum amount of time a connection may be
 	// reused, as a Go duration string (e.g. "1h", "30m"). Defaults to 1h.
@@ -86,7 +86,7 @@ func (p *ConnectionPool) ToPoolConfig() pool.Config {
 	if p == nil {
 		return pool.Default
 	}
-	return pool.WithDefaults(p.MaxOpenConnections, p.MaxIdleConnections, p.MaxConnLifetime, p.MaxConnIdleTime)
+	return pool.WithDefaults(p.MaxOpenConnectionsPerDatabase, p.MaxIdleConnectionsPerDatabase, p.MaxConnLifetime, p.MaxConnIdleTime)
 }
 
 // TLSConfig selects the CA bundle for PostgreSQL server verification.

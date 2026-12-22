@@ -68,16 +68,16 @@ spec:
                       MaxConnLifetime is the maximum amount of time a connection may be
                       reused, as a Go duration string (e.g. "1h", "30m"). Defaults to 1h.
                     type: string
-                  maxIdleConnections:
+                  maxIdleConnectionsPerDatabase:
                     description: |-
-                      MaxIdleConnections is the maximum number of idle connections retained
-                      in a pool. Defaults to 2.
+                      MaxIdleConnectionsPerDatabase is the maximum number of idle connections
+                      retained for each database. Defaults to 2.
                     minimum: 0
                     type: integer
-                  maxOpenConnections:
+                  maxOpenConnectionsPerDatabase:
                     description: |-
-                      MaxOpenConnections is the maximum number of open connections in a pool.
-                      0 means unlimited. Defaults to 10.
+                      MaxOpenConnectionsPerDatabase is the maximum number of open connections
+                      to each database. 0 means unlimited. Defaults to 10.
                     minimum: 0
                     type: integer
                 type: object

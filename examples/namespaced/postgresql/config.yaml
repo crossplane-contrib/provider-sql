@@ -17,8 +17,8 @@ spec:
   # connectionPool tunes the shared DB connection pool. All fields are optional;
   # omitted fields use the defaults shown below.
   connectionPool:
-    maxOpenConnections: 10
-    maxIdleConnections: 2
+    maxOpenConnectionsPerDatabase: 10
+    maxIdleConnectionsPerDatabase: 2
     maxConnLifetime: 1h
     maxConnIdleTime: 1m
 
