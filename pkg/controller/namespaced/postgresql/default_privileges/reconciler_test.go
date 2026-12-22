@@ -26,6 +26,7 @@ import (
 	"github.com/crossplane-contrib/provider-sql/apis/namespaced/postgresql/v1alpha1"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
+	"github.com/lib/pq"
 	"github.com/pkg/errors"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -338,6 +339,57 @@ func TestObserve(t *testing.T) {
 		args   args
 		want   want
 	}{
+		"DatabaseGone": {
+			reason: "Default privileges live in pg_default_acl of the database they are on; that database missing means they are gone, so Delete can finish",
+			fields: fields{
+				db: mockDB{
+					MockQuery: func(ctx context.Context, q xsql.Query) (*sql.Rows, error) {
+						return nil, &pq.Error{Code: "3D000", Message: `database "test-example" does not exist`}
+					},
+				},
+			},
+			args: args{
+				mg: &v1alpha1.DefaultPrivileges{
+					Spec: v1alpha1.DefaultPrivilegesSpec{
+						ForProvider: v1alpha1.DefaultPrivilegesParameters{
+							Database:   ptr.To("test-example"),
+							Role:       ptr.To("test-example"),
+							TargetRole: ptr.To("target-role"),
+							ObjectType: ptr.To("table"),
+							Schema:     ptr.To("public"),
+						},
+					},
+				},
+			},
+			want: want{
+				o: managed.ExternalObservation{ResourceExists: false},
+			},
+		},
+		"ErrDefaultDatabaseGone": {
+			reason: "Without forProvider.database the session is on the ProviderConfig's default, which may not be where the privileges were created; its absence proves nothing",
+			fields: fields{
+				db: mockDB{
+					MockQuery: func(ctx context.Context, q xsql.Query) (*sql.Rows, error) {
+						return nil, &pq.Error{Code: "3D000", Message: `database "retired" does not exist`}
+					},
+				},
+			},
+			args: args{
+				mg: &v1alpha1.DefaultPrivileges{
+					Spec: v1alpha1.DefaultPrivilegesSpec{
+						ForProvider: v1alpha1.DefaultPrivilegesParameters{
+							Role:       ptr.To("test-example"),
+							TargetRole: ptr.To("target-role"),
+							ObjectType: ptr.To("table"),
+							Schema:     ptr.To("public"),
+						},
+					},
+				},
+			},
+			want: want{
+				err: errors.Wrap(&pq.Error{Code: "3D000", Message: `database "retired" does not exist`}, errSelectDefaultPrivileges),
+			},
+		},
 		"SuccessNoGrant": {
 			reason: "We should return ResourceExists: false when no default grant is found",
 			fields: fields{

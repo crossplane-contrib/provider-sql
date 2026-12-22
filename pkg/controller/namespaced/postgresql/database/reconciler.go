@@ -22,7 +22,6 @@ import (
 	"strings"
 
 	"github.com/google/go-cmp/cmp"
-	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/lib/pq"
 	"github.com/pkg/errors"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -282,8 +281,13 @@ func (c *external) Delete(ctx context.Context, mg *namespacedv1alpha1.Database) 
 }
 
 func upToDate(observed, desired namespacedv1alpha1.DatabaseParameters) bool {
-	// Template and strategy are only used at create time.
-	return cmp.Equal(desired, observed, cmpopts.IgnoreFields(namespacedv1alpha1.DatabaseParameters{}, "Template", "Strategy"))
+	// Compare only what Update writes. ALTER DATABASE has no form for encoding
+	// or locale, and Update does not issue SET TABLESPACE.
+	// https://www.postgresql.org/docs/current/sql-alterdatabase.html
+	return cmp.Equal(desired.Owner, observed.Owner) &&
+		cmp.Equal(desired.ConnectionLimit, observed.ConnectionLimit) &&
+		cmp.Equal(desired.AllowConnections, observed.AllowConnections) &&
+		cmp.Equal(desired.IsTemplate, observed.IsTemplate)
 }
 
 func lateInit(observed namespacedv1alpha1.DatabaseParameters, desired *namespacedv1alpha1.DatabaseParameters) bool {

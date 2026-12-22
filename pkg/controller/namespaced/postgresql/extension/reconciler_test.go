@@ -359,6 +359,71 @@ func TestObserve(t *testing.T) {
 	}
 }
 
+// TestObserveStatus checks Observe reports the installed and default
+// version in status, clears them once the extension is gone, and stays
+// read-only: one query, no Exec.
+func TestObserveStatus(t *testing.T) {
+	const query = "SELECT e.extversion, COALESCE(a.default_version, '') " +
+		"FROM pg_extension e " +
+		"LEFT JOIN pg_available_extensions a ON a.name = e.extname " +
+		"WHERE e.extname = $1"
+
+	cases := map[string]struct {
+		scan error
+		want v1alpha1.ExtensionObservation
+	}{
+		"Installed": {
+			want: v1alpha1.ExtensionObservation{InstalledVersion: "1.7", DefaultVersion: "1.8"},
+		},
+		"Gone": {
+			scan: sql.ErrNoRows,
+		},
+	}
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			scans := 0
+			db := mockDB{
+				MockExec: func(_ context.Context, q xsql.Query) error {
+					t.Errorf("Observe must not write, got Exec %q", q.String)
+					return nil
+				},
+				MockScan: func(_ context.Context, q xsql.Query, dest ...interface{}) error {
+					scans++
+					if q.String != query {
+						t.Errorf("query:\n got %q\nwant %q", q.String, query)
+					}
+					if tc.scan != nil {
+						return tc.scan
+					}
+					if len(dest) != 2 {
+						return errors.Errorf("scan into %d columns, want 2", len(dest))
+					}
+					*dest[0].(*string) = "1.7"
+					*dest[1].(*string) = "1.8"
+					return nil
+				},
+			}
+			mg := &v1alpha1.Extension{
+				Spec: v1alpha1.ExtensionSpec{ForProvider: v1alpha1.ExtensionParameters{Extension: "hstore"}},
+			}
+			// A stale observation from an earlier poll must not survive.
+			mg.Status.AtProvider = v1alpha1.ExtensionObservation{InstalledVersion: "1.6", DefaultVersion: "1.6"}
+
+			e := external{db: db}
+			if _, err := e.Observe(context.Background(), mg); err != nil {
+				t.Fatalf("Observe: %v", err)
+			}
+			if scans != 1 {
+				t.Errorf("Scan calls = %d, want 1", scans)
+			}
+			if diff := cmp.Diff(tc.want, mg.Status.AtProvider); diff != "" {
+				t.Errorf("status.atProvider: -want, +got:\n%s", diff)
+			}
+		})
+	}
+}
+
 func TestCreate(t *testing.T) {
 	errBoom := errors.New("boom")
 

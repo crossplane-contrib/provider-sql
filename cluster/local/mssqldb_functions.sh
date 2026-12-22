@@ -21,7 +21,7 @@ setup_mssql() {
   MSSQL_IMAGE="${MSSQL_IMAGE}" envsubst '${MSSQL_IMAGE}' < "${scriptdir}/mssql.server.yaml" | "${KUBECTL}" apply -f -
 
   echo_step "Waiting for MSSQL Server to be ready"
-  "${KUBECTL}" rollout status statefulset/mssql --timeout=300s
+  wait_engine_ready mssql 300s
 
   # Wait a bit more for MSSQL to be fully ready for connections
   sleep 30

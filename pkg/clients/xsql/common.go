@@ -104,3 +104,12 @@ func RemapCredentialKeys(data map[string][]byte, mapping map[string]string) map[
 	}
 	return remapped
 }
+
+// Host returns the bare host of a Secret endpoint. v0.16.2 required IPv6 in
+// brackets, with a zone escaped as in a URL: "[fe80::1%25eth0]" -> "fe80::1%eth0".
+// net.JoinHostPort and url.URL add both back.
+// https://pkg.go.dev/net#JoinHostPort, https://www.rfc-editor.org/rfc/rfc6874#section-2
+func Host(endpoint string) string {
+	host := strings.TrimSuffix(strings.TrimPrefix(endpoint, "["), "]")
+	return strings.ReplaceAll(host, "%25", "%")
+}
