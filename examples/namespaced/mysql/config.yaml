@@ -15,6 +15,6 @@ spec:
   # omitted fields use the defaults shown below.
   connectionPool:
     maxOpenConnections: 10
-    maxIdleConnections: 5
+    maxIdleConnections: 2
     maxConnLifetime: 1h
-    maxConnIdleTime: 10m
+    maxConnIdleTime: 1m

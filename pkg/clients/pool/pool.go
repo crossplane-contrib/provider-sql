@@ -43,9 +43,9 @@ type Config struct {
 // one, or for any individual field it leaves unset.
 var Default = Config{
 	MaxOpenConns:    10,
-	MaxIdleConns:    5,
+	MaxIdleConns:    2,
 	ConnMaxLifetime: time.Hour,
-	ConnMaxIdleTime: 10 * time.Minute,
+	ConnMaxIdleTime: time.Minute,
 }
 
 // WithDefaults returns Default with each setting that is given replaced. It

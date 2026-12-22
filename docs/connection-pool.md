@@ -30,17 +30,17 @@ spec:
       name: db-conn
   connectionPool:
     maxOpenConnections: 10
-    maxIdleConnections: 5
+    maxIdleConnections: 2
     maxConnLifetime: 1h
-    maxConnIdleTime: 10m
+    maxConnIdleTime: 1m
 ```
 
 | Field | Default | Meaning |
 |-------|---------|---------|
 | `maxOpenConnections` | `10` | Maximum open connections in a pool. `0` means unlimited. |
-| `maxIdleConnections` | `5` | Maximum idle connections retained in a pool. |
+| `maxIdleConnections` | `2` | Maximum idle connections retained in a pool. |
 | `maxConnLifetime` | `1h` | Maximum time a connection may be reused before being closed. Go duration string (e.g. `30m`, `1h`). |
-| `maxConnIdleTime` | `10m` | Maximum time a connection may sit idle before being closed. Go duration string. |
+| `maxConnIdleTime` | `1m` | Maximum time a connection may sit idle before being closed. Go duration string. |
 
 These map directly to the Go `database/sql` pool knobs
 (`SetMaxOpenConns`, `SetMaxIdleConns`, `SetConnMaxLifetime`,

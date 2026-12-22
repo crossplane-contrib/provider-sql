@@ -47,7 +47,7 @@ type ConnectionPool struct {
 	MaxOpenConnections *int `json:"maxOpenConnections,omitempty"`
 
 	// MaxIdleConnections is the maximum number of idle connections retained
-	// in a pool. Defaults to 5.
+	// in a pool. Defaults to 2.
 	// +optional
 	// +kubebuilder:validation:Minimum=0
 	MaxIdleConnections *int `json:"maxIdleConnections,omitempty"`
@@ -59,7 +59,7 @@ type ConnectionPool struct {
 
 	// MaxConnIdleTime is the maximum amount of time a connection may remain
 	// idle before being closed, as a Go duration string (e.g. "10m").
-	// Defaults to 10m.
+	// Defaults to 1m.
 	// +optional
 	MaxConnIdleTime *metav1.Duration `json:"maxConnIdleTime,omitempty"`
 }
