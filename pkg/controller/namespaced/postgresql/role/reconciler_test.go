@@ -20,6 +20,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -502,6 +503,43 @@ func TestObserve(t *testing.T) {
 				err: nil,
 			},
 		},
+		"ConfigurationParametersQuotedByPostgreSQL": {
+			reason: "We should return ResourceUpToDate=true if ConfigurationParameters only differ in quoting",
+			fields: fields{
+				db: mockDB{
+					MockScan: func(ctx context.Context, q xsql.Query, dest ...interface{}) error {
+						return dest[len(dest)-1].(sql.Scanner).Scan(`{"search_path=\"$user\", \"MySchema\"","myapp.dsn=host=a port=1"}`)
+					},
+				},
+			},
+			args: args{
+				mg: &v1alpha1.Role{
+					Spec: v1alpha1.RoleSpec{
+						ForProvider: v1alpha1.RoleParameters{
+							ConfigurationParameters: &[]v1alpha1.RoleConfigurationParameter{
+								{
+									Name:  "search_path",
+									Value: "$user,MySchema",
+								},
+								{
+									Name:  "myapp.dsn",
+									Value: "host=a port=1",
+								},
+							},
+						},
+					},
+				},
+			},
+			want: want{
+				o: managed.ExternalObservation{
+					ResourceExists:          true,
+					ResourceUpToDate:        true,
+					ResourceLateInitialized: true,
+					ConnectionDetails:       serverConnectionDetails,
+				},
+				err: nil,
+			},
+		},
 	}
 
 	for name, tc := range cases {
@@ -564,7 +602,12 @@ func TestCreate(t *testing.T) {
 			reason: "No error should be returned when we successfully create a role",
 			fields: fields{
 				db: &mockDB{
-					MockExec: func(ctx context.Context, q xsql.Query) error { return nil },
+					MockExec: func(ctx context.Context, q xsql.Query) error {
+						if strings.Contains(q.String, "search_path") && q.String != `ALTER ROLE "example" set "search_path"='$user','public'` {
+							return errBoom
+						}
+						return nil
+					},
 				},
 			},
 			args: args{
@@ -1172,12 +1215,12 @@ func TestUpdate(t *testing.T) {
 					Status: v1alpha1.RoleStatus{
 						AtProvider: v1alpha1.RoleObservation{
 							// Observed configuration parameters are the same as requested,
-							// and in the same order. We should not make any
+							// in the same order, as PostgreSQL stores them. We should not make any
 							// query to update configuration parameters.
 							ConfigurationParameters: &[]v1alpha1.RoleConfigurationParameter{
 								{
 									Name:  "search_path",
-									Value: "\"$user\",public",
+									Value: "\"$user\", public",
 								},
 								{
 									Name:  "pgaudit.log",

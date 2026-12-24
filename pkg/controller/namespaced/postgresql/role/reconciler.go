@@ -19,6 +19,7 @@ package role
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/go-cmp/cmp"
@@ -226,7 +227,7 @@ func (c *external) Observe(ctx context.Context, mg *namespacedv1alpha1.Role) (ma
 	if len(rolconfigs) > 0 {
 		var rc []namespacedv1alpha1.RoleConfigurationParameter
 		for _, c := range rolconfigs {
-			kv := strings.Split(c, "=")
+			kv := strings.SplitN(c, "=", 2)
 			rc = append(rc, namespacedv1alpha1.RoleConfigurationParameter{
 				Name:  kv[0],
 				Value: kv[1],
@@ -300,7 +301,7 @@ func (c *external) Create(ctx context.Context, mg *namespacedv1alpha1.Role) (man
 	if mg.Spec.ForProvider.ConfigurationParameters != nil {
 		for _, v := range *mg.Spec.ForProvider.ConfigurationParameters {
 			if err := c.db.Exec(ctx, xsql.Query{
-				String: fmt.Sprintf("ALTER ROLE %s set %s=%s", crn, pq.QuoteIdentifier(v.Name), pq.QuoteIdentifier(v.Value)),
+				String: fmt.Sprintf("ALTER ROLE %s set %s=%s", crn, pq.QuoteIdentifier(v.Name), postgresql.ParameterValueLiteral(v.Name, v.Value)),
 			}); err != nil {
 				return managed.ExternalCreation{}, errors.Wrap(err, errSetRoleConfigs)
 			}
@@ -358,24 +359,14 @@ func (c *external) Update(ctx context.Context, mg *namespacedv1alpha1.Role) (man
 
 	// Checks if current role configuration parameters differs from desired state.
 	// If difference, reset all parameters and apply desired parameters in a transaction
-	if mg.Spec.ForProvider.ConfigurationParameters != nil && !cmp.Equal(mg.Status.AtProvider.ConfigurationParameters, mg.Spec.ForProvider.ConfigurationParameters,
-		cmpopts.SortSlices(func(o, d namespacedv1alpha1.RoleConfigurationParameter) bool { return o.Name < d.Name })) {
+	if mg.Spec.ForProvider.ConfigurationParameters != nil && !configurationParametersUpToDate(mg.Status.AtProvider.ConfigurationParameters, mg.Spec.ForProvider.ConfigurationParameters) {
 		q := make([]xsql.Query, 0)
 		q = append(q, xsql.Query{
 			String: fmt.Sprintf("ALTER ROLE %s RESET ALL", crn),
 		})
-		// search_path="$user", public is valid so need to handle that
 		for _, v := range *mg.Spec.ForProvider.ConfigurationParameters {
-			sb := strings.Builder{}
-			values := strings.Split(v.Value, ",")
-			for i, v := range values {
-				sb.WriteString(pq.QuoteLiteral(strings.TrimSpace(strings.Trim(v, "'\""))))
-				if i < len(values)-1 {
-					sb.WriteString(",")
-				}
-			}
 			q = append(q, xsql.Query{
-				String: fmt.Sprintf("ALTER ROLE %s set %s=%s", crn, pq.QuoteIdentifier(v.Name), sb.String()),
+				String: fmt.Sprintf("ALTER ROLE %s set %s=%s", crn, pq.QuoteIdentifier(v.Name), postgresql.ParameterValueLiteral(v.Name, v.Value)),
 			})
 		}
 		if err := c.db.ExecTx(ctx, q); err != nil {
@@ -417,8 +408,23 @@ func (c *external) Delete(ctx context.Context, mg *namespacedv1alpha1.Role) (man
 
 func upToDate(observed *namespacedv1alpha1.RoleParameters, desired *namespacedv1alpha1.RoleParameters) bool {
 	return cmp.Equal(observed, desired,
-		cmpopts.IgnoreFields(namespacedv1alpha1.RoleParameters{}, "PasswordSecretRef", "PasswordRotationTrigger"),
-		cmpopts.SortSlices(func(o, d namespacedv1alpha1.RoleConfigurationParameter) bool { return o.Name < d.Name }),
+		cmpopts.IgnoreFields(namespacedv1alpha1.RoleParameters{}, "PasswordSecretRef", "PasswordRotationTrigger", "ConfigurationParameters"),
+	) && configurationParametersUpToDate(observed.ConfigurationParameters, desired.ConfigurationParameters)
+}
+
+// configurationParametersUpToDate compares configuration parameters in any
+// order. PostgreSQL can store a value quoted differently from the spec.
+func configurationParametersUpToDate(observed, desired *[]namespacedv1alpha1.RoleConfigurationParameter) bool {
+	if observed == nil || desired == nil {
+		return observed == desired
+	}
+	byName := func(a, b namespacedv1alpha1.RoleConfigurationParameter) int { return strings.Compare(a.Name, b.Name) }
+	return slices.EqualFunc(
+		slices.SortedStableFunc(slices.Values(*observed), byName),
+		slices.SortedStableFunc(slices.Values(*desired), byName),
+		func(o, d namespacedv1alpha1.RoleConfigurationParameter) bool {
+			return o.Name == d.Name && postgresql.ParameterUpToDate(o.Name, o.Value, d.Value)
+		},
 	)
 }
 
