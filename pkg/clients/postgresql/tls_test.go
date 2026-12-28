@@ -303,3 +303,23 @@ func TestTLSSystemRoots(t *testing.T) {
 		})
 	}
 }
+
+func TestTLSConfigBracketedIPv6(t *testing.T) {
+	// verify-full matches ServerName against IP SANs only when it parses as an IP.
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	der, err := x509.CreateCertificate(rand.Reader, ca, ca, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := TLSConfig("verify-full", "[2001:db8::1]", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "2001:db8::1"; cfg.ServerName != want {
+		t.Errorf("ServerName = %q, want %q", cfg.ServerName, want)
+	}
+}

@@ -26,7 +26,7 @@ setup_postgresdb() {
   POSTGRES_VERSION="${POSTGRES_VERSION:-18}" envsubst '${POSTGRES_VERSION}' < "${manifest}" | "${KUBECTL}" apply -f -
 
   echo_step "Waiting for PostgreSQL to be ready"
-  "${KUBECTL}" rollout status statefulset/postgresdb-postgresql --timeout=120s
+  wait_engine_ready postgresdb-postgresql 120s
 
   until pg_query postgres "SELECT 1;" > /dev/null 2>&1; do
       echo "Waiting for PostgresDB to be ready..."

@@ -20,6 +20,7 @@ import (
 	"context"
 	"database/sql"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -351,6 +352,29 @@ func TestObserve(t *testing.T) {
 				err: nil,
 			},
 		},
+	}
+
+	// One field each, set to a value Observe does not read back.
+	for name, tc := range map[string]struct {
+		p        v1alpha1.DatabaseParameters
+		upToDate bool
+	}{
+		"IgnoreEncoding":          {v1alpha1.DatabaseParameters{Encoding: ptr("utf8")}, true},
+		"IgnoreLCCollate":         {v1alpha1.DatabaseParameters{LCCollate: ptr("C")}, true},
+		"IgnoreLCCType":           {v1alpha1.DatabaseParameters{LCCType: ptr("C")}, true},
+		"IgnoreTablespace":        {v1alpha1.DatabaseParameters{Tablespace: ptr("DEFAULT")}, true},
+		"IgnoreOwnerRef":          {v1alpha1.DatabaseParameters{OwnerRef: &xpv2.Reference{}}, true},
+		"IgnoreOwnerSelector":     {v1alpha1.DatabaseParameters{OwnerSelector: &xpv2.Selector{}}, true},
+		"CompareOwner":            {v1alpha1.DatabaseParameters{Owner: ptr("app")}, false},
+		"CompareConnectionLimit":  {v1alpha1.DatabaseParameters{ConnectionLimit: ptr(5)}, false},
+		"CompareAllowConnections": {v1alpha1.DatabaseParameters{AllowConnections: ptr(true)}, false},
+		"CompareIsTemplate":       {v1alpha1.DatabaseParameters{IsTemplate: ptr(true)}, false},
+	} {
+		c := cases["Success"]
+		c.reason = "upToDate should ignore fields Update cannot change, and compare the rest"
+		c.args.mg = &v1alpha1.Database{Spec: v1alpha1.DatabaseSpec{ForProvider: tc.p}}
+		c.want.o.ResourceUpToDate = tc.upToDate
+		cases[name] = c
 	}
 
 	for name, tc := range cases {
@@ -705,5 +729,12 @@ func TestDelete(t *testing.T) {
 				t.Errorf("\n%s\ne.Delete(...): -want error, +got error:\n%s\n", tc.reason, diff)
 			}
 		})
+	}
+}
+
+func TestUpToDateFieldCount(t *testing.T) {
+	// A new field must be added to upToDate, or left out on purpose; then update 12.
+	if n := reflect.TypeOf(v1alpha1.DatabaseParameters{}).NumField(); n != 12 {
+		t.Errorf("DatabaseParameters has %d fields, want 12: decide whether upToDate compares the new one", n)
 	}
 }

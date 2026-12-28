@@ -29,6 +29,19 @@ echo_error() {
     exit 1
 }
 
+# wait_engine_ready waits for a single-replica StatefulSet in the default namespace.
+# The cleanup trap deletes the kind cluster, so on timeout it dumps the pod state before failing.
+wait_engine_ready() {
+    local sts="$1" timeout="$2"
+    if ! "${KUBECTL}" rollout status "statefulset/${sts}" --timeout="${timeout}"; then
+        "${KUBECTL}" describe pod "${sts}-0" || true
+        "${KUBECTL}" logs "${sts}-0" --all-containers --tail=200 || true
+        "${KUBECTL}" logs "${sts}-0" --all-containers --previous --tail=200 || true
+        "${KUBECTL}" get events --sort-by=.lastTimestamp || true
+        echo_error "StatefulSet ${sts} did not become ready within ${timeout}"
+    fi
+}
+
 # ------------------------------
 scriptdir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 projectdir="$(cd "${scriptdir}/../.." && pwd)"
@@ -252,7 +265,7 @@ setup_mariadb_no_tls() {
   MARIADB_VERSION="${MARIADB_VERSION:-12}" envsubst '${MARIADB_VERSION}' < "${scriptdir}/mariadb.server.yaml" | "${KUBECTL}" apply -f -
 
   echo_step "Waiting for MariaDB to be ready"
-  "${KUBECTL}" rollout status statefulset/mariadb --timeout=120s
+  wait_engine_ready mariadb 120s
 }
 
 setup_mariadb_tls() {
@@ -278,7 +291,7 @@ setup_mariadb_tls() {
   MARIADB_VERSION="${MARIADB_VERSION:-12}" envsubst '${MARIADB_VERSION}' < "${scriptdir}/mariadb.tls.server.yaml" | "${KUBECTL}" apply -f -
 
   echo_step "Waiting for MariaDB to be ready"
-  "${KUBECTL}" rollout status statefulset/mariadb --timeout=120s
+  wait_engine_ready mariadb 120s
 }
 
 cleanup_mariadb() {

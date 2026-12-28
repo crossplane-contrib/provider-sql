@@ -81,6 +81,9 @@ type external struct {
 	db            xsql.DB
 	kube          client.Client
 	serverVersion int
+	// database is the name passed to the database client.
+	// An empty string selects the default database.
+	database string
 }
 
 var _ managed.TypedExternalConnector[*v1alpha1.Grant] = &connector{}
@@ -107,7 +110,8 @@ func (c *connector) Connect(ctx context.Context, mg *v1alpha1.Grant) (managed.Ty
 		return nil, err
 	}
 
-	xdb := c.newDB(providerInfo.SecretData, connectDatabase(mg.Spec.ForProvider, providerInfo.DefaultDatabase), clients.ToString(providerInfo.SSLMode), providerInfo.PasswordProvider)
+	database := connectDatabase(mg.Spec.ForProvider, providerInfo.DefaultDatabase)
+	xdb := c.newDB(providerInfo.SecretData, database, clients.ToString(providerInfo.SSLMode), providerInfo.PasswordProvider)
 
 	// A server that cannot report its version is not a reason to fail: only
 	// table grants are version dependent, and ExpandPrivilegesWithVersion
@@ -125,6 +129,7 @@ func (c *connector) Connect(ctx context.Context, mg *v1alpha1.Grant) (managed.Ty
 		db:            xdb,
 		kube:          c.kube,
 		serverVersion: serverVersion,
+		database:      database,
 	}, nil
 }
 
@@ -571,14 +576,14 @@ func (c *external) Observe(ctx context.Context, mg *v1alpha1.Grant) (managed.Ext
 	if isWildcardGrant(gp) {
 		var matching, total int
 		if err := c.db.Scan(ctx, query, &matching, &total); err != nil {
-			return observeScanError(err)
+			return observeScanError(gp, c.database, err)
 		}
 		exists = matching == total
 		if mg.GetDeletionTimestamp() != nil {
 			exists = matching > 0
 		}
 	} else if err := c.db.Scan(ctx, query, &exists); err != nil {
-		return observeScanError(err)
+		return observeScanError(gp, c.database, err)
 	}
 
 	if !exists {
@@ -598,8 +603,14 @@ func (c *external) Observe(ctx context.Context, mg *v1alpha1.Grant) (managed.Ext
 // observeScanError turns an error from the Observe query into an observation.
 // If the database the grant is in no longer exists, neither does the grant,
 // so a Grant whose database was dropped first can still be deleted.
-func observeScanError(err error) (managed.ExternalObservation, error) {
-	if postgresql.IsInvalidCatalog(err) {
+func observeScanError(gp v1alpha1.GrantParameters, session string, err error) (managed.ExternalObservation, error) {
+	// Treat 3D000 as absence when the Grant names the session database.
+	// Memberships and grants on other databases can still exist.
+	// A Grant without a database is observed from the ProviderConfig's current
+	// default, which may not be where it was created, so keep the error.
+	// https://www.postgresql.org/docs/current/catalog-pg-auth-members.html
+	db := reference.FromPtrValue(gp.Database)
+	if postgresql.IsInvalidCatalog(err) && db != "" && db == session {
 		return managed.ExternalObservation{ResourceExists: false}, nil
 	}
 	return managed.ExternalObservation{}, errors.Wrap(err, errSelectGrant)
