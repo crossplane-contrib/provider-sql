@@ -282,16 +282,28 @@ func (c *external) killLoginSessions(ctx context.Context, loginName string) erro
 	}
 	defer rows.Close() //nolint:errcheck
 
+	var sessionIDs []int
 	for rows.Next() {
 		var sessionID int
 		if err := rows.Scan(&sessionID); err != nil {
 			return errors.Wrap(err, errCannotGetLogins)
 		}
+		sessionIDs = append(sessionIDs, sessionID)
+	}
+	if err := rows.Err(); err != nil {
+		return errors.Wrap(err, errCannotGetLogins)
+	}
+	// Free the connection first: KILL needs one from the same bounded pool.
+	if err := rows.Close(); err != nil {
+		return errors.Wrap(err, errCannotGetLogins)
+	}
+
+	for _, sessionID := range sessionIDs {
 		if err := c.userDB.Exec(ctx, xsql.Query{String: fmt.Sprintf("KILL %d", sessionID)}); err != nil {
 			return errors.Wrapf(err, errCannotKillLoginSession, sessionID, loginName)
 		}
 	}
-	return rows.Err()
+	return nil
 }
 
 func (c *external) Delete(ctx context.Context, mg *namespacedv1alpha1.User) (managed.ExternalDelete, error) {
