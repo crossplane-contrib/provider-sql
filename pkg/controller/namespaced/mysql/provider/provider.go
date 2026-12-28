@@ -11,6 +11,7 @@ import (
 	"github.com/crossplane-contrib/provider-sql/apis/namespaced/mysql/v1alpha1"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/awsiam"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/mysql"
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 	"github.com/crossplane-contrib/provider-sql/pkg/controller/namespaced/errors"
 
@@ -21,6 +22,7 @@ type ProviderInfo struct {
 	PasswordProvider   xsql.PasswordProvider
 	ProviderConfigName string
 	SecretData         map[string][]byte
+	PoolConfig         pool.Config
 	TLS                *string
 	TLSConfig          *v1alpha1.TLSConfig
 	// Cleartext is true when the connection uses AWS IAM auth, requiring the
@@ -38,6 +40,7 @@ func GetProviderConfig(ctx context.Context, kube client.Client, mg resource.Mode
 		tlsMode        *string
 		tlsConfig      *v1alpha1.TLSConfig
 		keyMapping     map[string]string
+		poolConfig     pool.Config
 		source         v1alpha1.MySQLConnectionSecretSource
 		region         *string
 		configIdentity string
@@ -63,6 +66,7 @@ func GetProviderConfig(ctx context.Context, kube client.Client, mg resource.Mode
 		tlsMode = providerConfig.Spec.TLS
 		tlsConfig = providerConfig.Spec.TLSConfig
 		keyMapping = providerConfig.Spec.Credentials.SecretKeyMapping.ToMap()
+		poolConfig = providerConfig.Spec.ConnectionPool.ToPoolConfig()
 		source = providerConfig.Spec.Credentials.Source
 		region = providerConfig.Spec.Credentials.Region
 		configIdentity = "ProviderConfig/" + providerConfig.Namespace + "/" + providerConfig.Name
@@ -85,6 +89,7 @@ func GetProviderConfig(ctx context.Context, kube client.Client, mg resource.Mode
 		tlsMode = clusterProviderConfig.Spec.TLS
 		tlsConfig = clusterProviderConfig.Spec.TLSConfig
 		keyMapping = clusterProviderConfig.Spec.Credentials.SecretKeyMapping.ToMap()
+		poolConfig = clusterProviderConfig.Spec.ConnectionPool.ToPoolConfig()
 		source = clusterProviderConfig.Spec.Credentials.Source
 		region = clusterProviderConfig.Spec.Credentials.Region
 		configIdentity = "ClusterProviderConfig/" + clusterProviderConfig.Name
@@ -104,6 +109,7 @@ func GetProviderConfig(ctx context.Context, kube client.Client, mg resource.Mode
 	}
 
 	secretData := xsql.RemapCredentialKeys(s.Data, keyMapping)
+	poolConfig.Region = awsiam.ResolveRegion(region, secretData, "")
 
 	cleartext := false
 	var password xsql.PasswordProvider
@@ -122,6 +128,7 @@ func GetProviderConfig(ctx context.Context, kube client.Client, mg resource.Mode
 		PasswordProvider:   password,
 		ProviderConfigName: configIdentity,
 		SecretData:         secretData,
+		PoolConfig:         poolConfig,
 		TLS:                tlsMode,
 		TLSConfig:          tlsConfig,
 		Cleartext:          cleartext,

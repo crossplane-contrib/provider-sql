@@ -11,6 +11,7 @@ import (
 	driverMySQL "github.com/go-sql-driver/mysql"
 	"github.com/pkg/errors"
 
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/reconciler/managed"
@@ -20,6 +21,7 @@ import (
 const (
 	errNotSupported = "%s not supported by mysql client"
 	tlsVerify       = "true"
+	driverName      = "mysql"
 )
 
 type mySQLDB struct {
@@ -28,12 +30,14 @@ type mySQLDB struct {
 	port             string
 	tls              string
 	passwordProvider xsql.PasswordProvider
+	pool             pool.Config
 }
 
 // New returns a new MySQL database client. When cleartext is true the DSN sets
 // allowCleartextPasswords=true, which is required for AWS RDS IAM authentication
 // (the AWSAuthenticationPlugin uses MySQL's cleartext client plugin).
-func New(creds map[string][]byte, tls *string, binlog *bool, cleartext bool) xsql.DB {
+// poolCfg tunes the pool this client shares.
+func New(creds map[string][]byte, tls *string, binlog *bool, cleartext bool, poolCfg pool.Config) xsql.DB {
 	endpoint := string(creds[xpv2.CredentialsSecretEndpointKey])
 	port := string(creds[xpv2.CredentialsSecretPortKey])
 	username := string(creds[xpv2.CredentialsSecretUserKey])
@@ -49,19 +53,29 @@ func New(creds map[string][]byte, tls *string, binlog *bool, cleartext bool) xsq
 		endpoint: endpoint,
 		port:     port,
 		tls:      *tls,
+		pool:     poolCfg,
 	}
 }
 
 // NewWithPasswordProvider configures credentials generated for each physical connection.
-func NewWithPasswordProvider(creds map[string][]byte, tls *string, binlog *bool, cleartext bool, password xsql.PasswordProvider) xsql.DB {
-	db := New(creds, tls, binlog, cleartext).(mySQLDB)
+func NewWithPasswordProvider(creds map[string][]byte, tls *string, binlog *bool, cleartext bool, password xsql.PasswordProvider, poolCfg pool.Config) xsql.DB {
+	db := New(creds, tls, binlog, cleartext, poolCfg).(mySQLDB)
 	db.passwordProvider = password
 	return db
 }
 
+// open returns the shared pool for this client. Callers must not close it.
 func (c mySQLDB) open() (*sql.DB, error) {
+	key := pool.Key{Driver: driverName, DSN: c.dsn, TLS: c.tls, IAM: c.passwordProvider != nil}
+	if key.IAM {
+		key.Region = c.pool.Region
+	}
+	return pool.Get(key, c.pool, c.connect)
+}
+
+func (c mySQLDB) connect() (*sql.DB, error) {
 	if c.passwordProvider == nil {
-		return sql.Open("mysql", c.dsn)
+		return sql.Open(driverName, c.dsn)
 	}
 	cfg, err := driverMySQL.ParseDSN(c.dsn)
 	if err != nil {
@@ -113,7 +127,6 @@ func (c mySQLDB) Exec(ctx context.Context, q xsql.Query) error {
 	if err != nil {
 		return err
 	}
-	defer d.Close() //nolint:errcheck
 
 	_, err = d.ExecContext(ctx, q.String, q.Parameters...)
 	return err
@@ -125,7 +138,6 @@ func (c mySQLDB) Query(ctx context.Context, q xsql.Query) (*sql.Rows, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer d.Close() //nolint:errcheck
 
 	rows, err := d.QueryContext(ctx, q.String, q.Parameters...)
 	return rows, err
@@ -137,7 +149,6 @@ func (c mySQLDB) Scan(ctx context.Context, q xsql.Query, dest ...interface{}) er
 	if err != nil {
 		return err
 	}
-	defer db.Close() //nolint:errcheck
 
 	return db.QueryRowContext(ctx, q.String, q.Parameters...).Scan(dest...)
 }
@@ -155,11 +166,10 @@ func (c mySQLDB) GetConnectionDetails(username, password string) managed.Connect
 // GetServerVersion returns the MySQL server version as an integer.
 // For example, MySQL 8.0.35 returns 80035 (major*10000 + minor*100 + patch).
 func (c mySQLDB) GetServerVersion(ctx context.Context) (int, error) {
-	db, err := sql.Open("mysql", c.dsn)
+	db, err := c.open()
 	if err != nil {
 		return 0, err
 	}
-	defer db.Close() //nolint:errcheck
 
 	var version string
 	if err := db.QueryRowContext(ctx, "SELECT VERSION()").Scan(&version); err != nil {

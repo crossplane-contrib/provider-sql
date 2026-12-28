@@ -6,8 +6,10 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"strconv"
 
 	namespacedv1alpha1 "github.com/crossplane-contrib/provider-sql/apis/namespaced/mysql/v1alpha1"
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 	"github.com/go-sql-driver/mysql"
 	"github.com/pkg/errors"
@@ -68,24 +70,30 @@ func registerTLS(ctx context.Context, kube client.Client, tlsName string, cfg *n
 		return fmt.Errorf("cannot get CA certificate: %w", err)
 	}
 
-	pool := x509.NewCertPool()
-	if ok := pool.AppendCertsFromPEM(caCert); !ok {
+	roots := x509.NewCertPool()
+	if ok := roots.AppendCertsFromPEM(caCert); !ok {
 		return fmt.Errorf("cannot append CA certificate to pool")
 	}
 
 	config := &tls.Config{
 		MinVersion:         tls.VersionTLS12,
-		RootCAs:            pool,
+		RootCAs:            roots,
 		InsecureSkipVerify: cfg.InsecureSkipVerify, //nolint:gosec // Explicit operator setting retained for compatibility.
 	}
+	material := [][]byte{caCert, []byte(strconv.FormatBool(cfg.InsecureSkipVerify))}
 	if cfg.ClientCert.SecretRef.Name != "" {
 		keyPair, err := getClientKeyPair(ctx, kube, cfg)
 		if err != nil {
 			return err
 		}
 		config.Certificates = []tls.Certificate{keyPair}
+		material = append(material, keyPair.Certificate...)
 	}
-	return mysql.RegisterTLSConfig(tlsName, config)
+	if err := mysql.RegisterTLSConfig(tlsName, config); err != nil {
+		return err
+	}
+	pool.TLSRegistered(tlsName, material...)
+	return nil
 }
 
 func getClientKeyPair(ctx context.Context, kube client.Client, cfg *namespacedv1alpha1.TLSConfig) (tls.Certificate, error) {

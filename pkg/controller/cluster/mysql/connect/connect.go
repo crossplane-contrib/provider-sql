@@ -24,6 +24,7 @@ import (
 	"github.com/crossplane-contrib/provider-sql/apis/cluster/mysql/v1alpha1"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/awsiam"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/mysql"
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 	"github.com/crossplane-contrib/provider-sql/pkg/controller/cluster/mysql/tls"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -47,4 +48,11 @@ func Configure(ctx context.Context, kube client.Client, pc *v1alpha1.ProviderCon
 		mode = mysql.EnsureTLS(mode)
 	}
 	return mode, iam, password, nil
+}
+
+// PoolConfig returns the pool settings of pc for connections with secretData.
+func PoolConfig(pc *v1alpha1.ProviderConfig, secretData map[string][]byte) pool.Config {
+	cfg := pc.Spec.ConnectionPool.ToPoolConfig()
+	cfg.Region = awsiam.ResolveRegion(pc.Spec.Credentials.Region, secretData, "")
+	return cfg
 }
