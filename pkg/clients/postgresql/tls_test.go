@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 	"github.com/lib/pq"
@@ -58,7 +59,7 @@ func TestIAMRequiresTLSWhenServerRefusesIt(t *testing.T) {
 				xpv2.CredentialsSecretEndpointKey: []byte(host),
 				xpv2.CredentialsSecretPortKey:     []byte(port),
 				xpv2.CredentialsSecretUserKey:     []byte("user"),
-			}, "postgres", EnsureTLS(mode), func(context.Context) (string, error) { return "fresh-token", nil })
+			}, "postgres", EnsureTLS(mode), func(context.Context) (string, error) { return "fresh-token", nil }, pool.Default)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			err = db.Scan(ctx, xsql.Query{String: "SELECT 1"}, new(int))
@@ -275,7 +276,7 @@ func TestTLSSystemRoots(t *testing.T) {
 				mode = "pqgo-" + key
 			}
 			signed := 0
-			db := NewWithPasswordProvider(map[string][]byte{xpv2.CredentialsSecretEndpointKey: []byte(host), xpv2.CredentialsSecretPortKey: []byte(port), xpv2.CredentialsSecretUserKey: []byte("test")}, "postgres", mode, func(context.Context) (string, error) { signed++; return token, nil })
+			db := NewWithPasswordProvider(map[string][]byte{xpv2.CredentialsSecretEndpointKey: []byte(host), xpv2.CredentialsSecretPortKey: []byte(port), xpv2.CredentialsSecretUserKey: []byte("test")}, "postgres", mode, func(context.Context) (string, error) { signed++; return token, nil }, pool.Default)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			var value int

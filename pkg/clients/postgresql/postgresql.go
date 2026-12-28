@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 	"github.com/lib/pq"
 	"github.com/lib/pq/pqerror"
@@ -18,6 +19,8 @@ import (
 )
 
 const (
+	driverName = "postgres"
+
 	// https://www.postgresql.org/docs/current/errcodes-appendix.html
 	// These are not available as part of the pq library.
 	pqInvalidCatalog = pqerror.Code("3D000")
@@ -33,22 +36,24 @@ type postgresDB struct {
 	port             string
 	sslmode          string
 	passwordProvider xsql.PasswordProvider
+	pool             pool.Config
 }
 
 // New returns a new PostgreSQL database client. The default database name is
 // an empty string. The underlying pq library will default to either using the
 // value of PGDATABASE, or if unset, the hardcoded string 'postgres'.
 // The sslmode defines the mode used to set up the connection for the provider.
-func New(creds map[string][]byte, database, sslmode string) xsql.DB {
-	return newPostgresDB(creds, database, sslmode, nil)
+// poolCfg tunes the pool this client shares.
+func New(creds map[string][]byte, database, sslmode string, poolCfg pool.Config) xsql.DB {
+	return newPostgresDB(creds, database, sslmode, nil, poolCfg)
 }
 
 // NewWithPasswordProvider configures credentials generated for each physical connection.
-func NewWithPasswordProvider(creds map[string][]byte, database, sslmode string, password xsql.PasswordProvider) xsql.DB {
-	return newPostgresDB(creds, database, sslmode, password)
+func NewWithPasswordProvider(creds map[string][]byte, database, sslmode string, password xsql.PasswordProvider, poolCfg pool.Config) xsql.DB {
+	return newPostgresDB(creds, database, sslmode, password, poolCfg)
 }
 
-func newPostgresDB(creds map[string][]byte, database, sslmode string, passwordProvider xsql.PasswordProvider) postgresDB {
+func newPostgresDB(creds map[string][]byte, database, sslmode string, passwordProvider xsql.PasswordProvider, poolCfg pool.Config) postgresDB {
 	endpoint := string(creds[xpv2.CredentialsSecretEndpointKey])
 	port := string(creds[xpv2.CredentialsSecretPortKey])
 	username := string(creds[xpv2.CredentialsSecretUserKey])
@@ -66,10 +71,20 @@ func newPostgresDB(creds map[string][]byte, database, sslmode string, passwordPr
 		dsn:      DSN(username, password, endpoint, port, database, connectionSSLMode(sslmode)),
 		redacted: DSN(username, masked, endpoint, port, database, connectionSSLMode(sslmode)),
 		endpoint: endpoint, port: port, sslmode: sslmode, passwordProvider: passwordProvider,
+		pool: poolCfg,
 	}
 }
 
+// open returns the shared pool for this client. Callers must not close it.
 func (c postgresDB) open() (*sql.DB, error) {
+	key := pool.Key{Driver: driverName, DSN: c.dsn, TLS: c.sslmode, IAM: c.passwordProvider != nil}
+	if key.IAM {
+		key.Region = c.pool.Region
+	}
+	return pool.Get(key, c.pool, c.connect)
+}
+
+func (c postgresDB) connect() (*sql.DB, error) {
 	cfg, err := pq.NewConfig(c.dsn)
 	if err != nil {
 		return nil, c.redact(err)
@@ -170,8 +185,6 @@ func (c postgresDB) ExecTx(ctx context.Context, ql []xsql.Query) error {
 		return err
 	}
 
-	defer d.Close() //nolint:errcheck
-
 	return execTx(ctx, d, ql)
 }
 
@@ -198,7 +211,6 @@ func (c postgresDB) Exec(ctx context.Context, q xsql.Query) error {
 	if err != nil {
 		return err
 	}
-	defer d.Close() //nolint:errcheck
 
 	_, err = d.ExecContext(ctx, q.String, q.Parameters...)
 	return err
@@ -210,7 +222,6 @@ func (c postgresDB) Query(ctx context.Context, q xsql.Query) (*sql.Rows, error) 
 	if err != nil {
 		return nil, err
 	}
-	defer d.Close() //nolint:errcheck
 
 	rows, err := d.QueryContext(ctx, q.String, q.Parameters...)
 	return rows, err
@@ -222,7 +233,6 @@ func (c postgresDB) Scan(ctx context.Context, q xsql.Query, dest ...interface{})
 	if err != nil {
 		return err
 	}
-	defer db.Close() //nolint:errcheck
 
 	return db.QueryRowContext(ctx, q.String, q.Parameters...).Scan(dest...)
 }
@@ -244,7 +254,6 @@ func (c postgresDB) GetServerVersion(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer db.Close() //nolint:errcheck
 
 	var version int
 	if err := db.QueryRowContext(ctx, "SELECT current_setting('server_version_num')::int").Scan(&version); err != nil {
