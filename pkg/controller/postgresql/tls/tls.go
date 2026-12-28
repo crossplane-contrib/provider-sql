@@ -29,6 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/postgresql"
 )
 
@@ -147,12 +148,14 @@ func (r *tlsRegistry) register(ctx context.Context, kube client.Client, identity
 	if err := pq.RegisterTLSConfig(name, config); err != nil {
 		return "", fmt.Errorf("cannot register PostgreSQL TLS configuration: %w", err)
 	}
+	pool.TLSRegistered("pqgo-"+name, ca)
 	if previous, ok := r.entries[identity]; !ok {
 		r.track(identity, 1)
 	} else if previous.name != name {
 		// Retire the old registration immediately. A reconcile holding its name may
 		// fail to open its next connection and retry; established connections stay
-		// open. Updating the CA contents keeps the same name and avoids this case.
+		// open until their pool is evicted. Updating the CA contents keeps the same
+		// name and avoids this case.
 		_ = pq.RegisterTLSConfig(previous.name, nil)
 	}
 	r.generation++

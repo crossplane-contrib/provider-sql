@@ -24,6 +24,7 @@ import (
 	"github.com/crossplane-contrib/provider-sql/apis/cluster/postgresql/v1alpha1"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/awsiam"
+	"github.com/crossplane-contrib/provider-sql/pkg/clients/pool"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/postgresql"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 	postgresqltls "github.com/crossplane-contrib/provider-sql/pkg/controller/postgresql/tls"
@@ -54,4 +55,11 @@ func Configure(ctx context.Context, kube client.Client, pc *v1alpha1.ProviderCon
 		return "", nil, fmt.Errorf("cannot configure PostgreSQL TLS: %w", err)
 	}
 	return mode, password, nil
+}
+
+// PoolConfig returns the pool settings of pc for connections with secretData.
+func PoolConfig(pc *v1alpha1.ProviderConfig, secretData map[string][]byte) pool.Config {
+	cfg := pc.Spec.ConnectionPool.ToPoolConfig()
+	cfg.Region = awsiam.ResolveRegion(pc.Spec.Credentials.Region, secretData, "")
+	return cfg
 }
