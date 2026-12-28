@@ -9,6 +9,9 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
+	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/crossplane-contrib/provider-sql/pkg/clients/xsql"
 	"github.com/lib/pq"
 	"github.com/lib/pq/pqerror"
@@ -24,15 +27,24 @@ const (
 
 	// redactedPassword replaces the password in the DSN that error messages show.
 	redactedPassword = "xxxxx"
+
+	defaultAzurePostgreSQLTokenScope = "https://ossrdbms-aad.database.windows.net/.default"
 )
 
 type postgresDB struct {
 	dsn              string
-	redacted         string // dsn with the password masked, for error messages
+	redacted         string
+	username         string
+	password         string
 	endpoint         string
 	port             string
+	database         string
 	sslmode          string
 	passwordProvider xsql.PasswordProvider
+	authMode         xsql.AuthenticationMode
+	tokenScope       string
+	tokenCredential  azcore.TokenCredential
+	credentialErr    error
 }
 
 // New returns a new PostgreSQL database client. The default database name is
@@ -53,24 +65,53 @@ func newPostgresDB(creds map[string][]byte, database, sslmode string, passwordPr
 	port := string(creds[xpv2.CredentialsSecretPortKey])
 	username := string(creds[xpv2.CredentialsSecretUserKey])
 	password := string(creds[xpv2.CredentialsSecretPasswordKey])
-	if passwordProvider != nil {
-		// Parse connection settings without retaining a password in the DSN.
+	authMode, tokenScope := xsql.AuthenticationFromCredentials(creds)
+
+	var tokenCredential azcore.TokenCredential
+	var credentialErr error
+	if authMode == xsql.AuthenticationModeAzureWorkloadIdentity {
+		if tokenScope == "" {
+			tokenScope = defaultAzurePostgreSQLTokenScope
+		}
+		tokenCredential, credentialErr = azidentity.NewWorkloadIdentityCredential(nil)
+	}
+
+	if passwordProvider != nil || authMode == xsql.AuthenticationModeAzureWorkloadIdentity {
+		// Do not retain credentials that are supplied dynamically.
 		password = ""
 	}
+
 	masked := redactedPassword
 	if password == "" {
-		// Nothing to mask, as with a password provider.
 		masked = ""
 	}
 	return postgresDB{
-		dsn:      DSN(username, password, endpoint, port, database, connectionSSLMode(sslmode)),
-		redacted: DSN(username, masked, endpoint, port, database, connectionSSLMode(sslmode)),
-		endpoint: endpoint, port: port, sslmode: sslmode, passwordProvider: passwordProvider,
+		dsn:              DSN(username, password, endpoint, port, database, connectionSSLMode(sslmode)),
+		redacted:         DSN(username, masked, endpoint, port, database, connectionSSLMode(sslmode)),
+		username:         username,
+		password:         password,
+		endpoint:         endpoint,
+		port:             port,
+		database:         database,
+		sslmode:          sslmode,
+		passwordProvider: passwordProvider,
+		authMode:         authMode,
+		tokenScope:       tokenScope,
+		tokenCredential:  tokenCredential,
+		credentialErr:    credentialErr,
 	}
 }
 
-func (c postgresDB) open() (*sql.DB, error) {
-	cfg, err := pq.NewConfig(c.dsn)
+func (c postgresDB) open(ctx context.Context) (*sql.DB, error) {
+	dsn := c.dsn
+	if c.authMode == xsql.AuthenticationModeAzureWorkloadIdentity {
+		var err error
+		dsn, err = c.connectionString(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
+	cfg, err := pq.NewConfig(dsn)
 	if err != nil {
 		return nil, c.redact(err)
 	}
@@ -149,6 +190,21 @@ func EnsureTLS(mode string) string {
 	return mode
 }
 
+func (c postgresDB) connectionString(ctx context.Context) (string, error) {
+	if c.credentialErr != nil {
+		return "", c.credentialErr
+	}
+	password := c.password
+	if c.authMode == xsql.AuthenticationModeAzureWorkloadIdentity {
+		token, err := c.tokenCredential.GetToken(ctx, policy.TokenRequestOptions{Scopes: []string{c.tokenScope}})
+		if err != nil {
+			return "", err
+		}
+		password = token.Token
+	}
+	return DSN(c.username, password, c.endpoint, c.port, c.database, connectionSSLMode(c.sslmode)), nil
+}
+
 // DSN returns the DSN URL
 func DSN(username, password, endpoint, port, database, sslmode string) string {
 	// Keep database names and credentials separate from connection options.
@@ -165,7 +221,7 @@ func DSN(username, password, endpoint, port, database, sslmode string) string {
 // ExecTx executes an array of queries, committing if all are successful and
 // rolling back immediately on failure.
 func (c postgresDB) ExecTx(ctx context.Context, ql []xsql.Query) error {
-	d, err := c.open()
+	d, err := c.open(ctx)
 	if err != nil {
 		return err
 	}
@@ -179,6 +235,7 @@ func (c postgresDB) ExecTx(ctx context.Context, ql []xsql.Query) error {
 func execTx(ctx context.Context, d *sql.DB, ql []xsql.Query) error {
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
+		d.Close() //nolint:errcheck
 		return err
 	}
 	// No-op once Commit has run.
@@ -194,7 +251,7 @@ func execTx(ctx context.Context, d *sql.DB, ql []xsql.Query) error {
 
 // Exec the supplied query.
 func (c postgresDB) Exec(ctx context.Context, q xsql.Query) error {
-	d, err := c.open()
+	d, err := c.open(ctx)
 	if err != nil {
 		return err
 	}
@@ -206,7 +263,7 @@ func (c postgresDB) Exec(ctx context.Context, q xsql.Query) error {
 
 // Query the supplied query.
 func (c postgresDB) Query(ctx context.Context, q xsql.Query) (*sql.Rows, error) {
-	d, err := c.open()
+	d, err := c.open(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -218,7 +275,7 @@ func (c postgresDB) Query(ctx context.Context, q xsql.Query) (*sql.Rows, error) 
 
 // Scan the results of the supplied query into the supplied destination.
 func (c postgresDB) Scan(ctx context.Context, q xsql.Query, dest ...interface{}) error {
-	db, err := c.open()
+	db, err := c.open(ctx)
 	if err != nil {
 		return err
 	}
@@ -229,18 +286,23 @@ func (c postgresDB) Scan(ctx context.Context, q xsql.Query, dest ...interface{})
 
 // GetConnectionDetails returns the connection details for a user of this DB
 func (c postgresDB) GetConnectionDetails(username, password string) managed.ConnectionDetails {
-	return managed.ConnectionDetails{
+	details := managed.ConnectionDetails{
 		xpv2.CredentialsSecretUserKey:     []byte(username),
-		xpv2.CredentialsSecretPasswordKey: []byte(password),
 		xpv2.CredentialsSecretEndpointKey: []byte(c.endpoint),
 		xpv2.CredentialsSecretPortKey:     []byte(c.port),
 	}
+	if c.authMode == xsql.AuthenticationModeAzureWorkloadIdentity {
+		details["authentication"] = []byte(xsql.AuthenticationModeAzureWorkloadIdentity)
+	} else {
+		details[xpv2.CredentialsSecretPasswordKey] = []byte(password)
+	}
+	return details
 }
 
 // GetServerVersion returns the PostgreSQL server version as an integer.
 // For example, PostgreSQL 16.2 returns 160002 (major*10000 + minor).
 func (c postgresDB) GetServerVersion(ctx context.Context) (int, error) {
-	db, err := c.open()
+	db, err := c.open(ctx)
 	if err != nil {
 		return 0, err
 	}

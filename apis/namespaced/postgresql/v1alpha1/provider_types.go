@@ -63,23 +63,30 @@ const (
 	// should acquire credentials from a connection secret written by a managed
 	// resource that represents a PostgreSQL server.
 	CredentialsSourcePostgreSQLConnectionSecret PostgreSQLConnectionSource = "PostgreSQLConnectionSecret"
-
 	// CredentialsSourceAWSIAMAuth indicates that the provider should
 	// authenticate to an AWS RDS/Aurora instance using an IAM authentication
 	// token generated at connection time, instead of a static password.
 	CredentialsSourceAWSIAMAuth PostgreSQLConnectionSource = "AWSIAMAuth"
+
+	// CredentialsSourceAzureWorkloadIdentity authenticates with the workload
+	// identity assigned to the provider pod.
+	CredentialsSourceAzureWorkloadIdentity PostgreSQLConnectionSource = "AzureWorkloadIdentity"
 )
 
 // ProviderCredentials required to authenticate.
 type ProviderCredentials struct {
 	// Source of the provider credentials.
-	// +kubebuilder:validation:Enum=PostgreSQLConnectionSecret;AWSIAMAuth
+	// +kubebuilder:validation:Enum=PostgreSQLConnectionSecret;AWSIAMAuth;AzureWorkloadIdentity
 	Source PostgreSQLConnectionSource `json:"source"`
 
 	// A CredentialsSecretRef is a reference to a PostgreSQL connection secret
 	// that contains the credentials that must be used to connect to the
 	// provider. +optional
 	ConnectionSecretRef xpv2.LocalSecretReference `json:"connectionSecretRef,omitempty"`
+
+	// AzureWorkloadIdentity configures Microsoft Entra token authentication.
+	// +optional
+	AzureWorkloadIdentity *AzureWorkloadIdentityCredentials `json:"azureWorkloadIdentity,omitempty"`
 
 	// SecretKeyMapping allows overriding the default secret key names used
 	// to read credentials from the connection secret. When not specified,
@@ -92,6 +99,14 @@ type ProviderCredentials struct {
 	// the connection secret, then to the controller's AWS environment.
 	// +optional
 	Region *string `json:"region,omitempty"`
+}
+
+// AzureWorkloadIdentityCredentials configures Microsoft Entra token acquisition.
+type AzureWorkloadIdentityCredentials struct {
+	// TokenScope overrides the PostgreSQL Microsoft Entra token audience.
+	// +kubebuilder:default="https://ossrdbms-aad.database.windows.net/.default"
+	// +optional
+	TokenScope string `json:"tokenScope,omitempty"`
 }
 
 // SecretKeyMapping allows overriding the default secret key names used to
